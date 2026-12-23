@@ -37,7 +37,9 @@ cd game-bug-report-router
 pip install -r requirements.txt
 ```
 
-**2. API 키 넣기** (지금 연 터미널에만 적용됩니다)
+**2. API 키 넣기**
+
+[OpenAI API 키 페이지](https://platform.openai.com/api-keys)에서 본인의 키를 만듭니다. ChatGPT 구독과 별도로 API 결제 설정이 필요합니다. 화면을 켤 터미널에서 아래 명령을 실행합니다.
 
 ```powershell
 $env:OPENAI_API_KEY = "발급받은 키"      # Windows PowerShell
@@ -46,6 +48,11 @@ $env:OPENAI_API_KEY = "발급받은 키"      # Windows PowerShell
 ```bash
 export OPENAI_API_KEY="발급받은 키"      # macOS, Linux
 ```
+
+- 이렇게 넣은 키는 터미널을 닫으면 사라집니다. Windows에서 계속 쓰려면 "계정의 환경 변수 편집"에서 `OPENAI_API_KEY`를 추가하고 터미널을 새로 엽니다.
+- `.env` 파일은 읽지 않습니다. 키를 코드에 적거나 저장소에 올리지 마세요.
+- 계정에서 `gpt-6-luna`(분류)와 `gpt-6.1-terra`(이슈 작성)를 쓸 수 있어야 합니다. 이슈 내용을 채점할 때는 `gpt-6.2-sol`도 씁니다.
+- 키가 없어도 아래 [평가와 시험](#평가와-시험) 표에서 비용이 "없음"인 명령은 실행할 수 있습니다.
 
 **3. 화면 켜기**
 
