@@ -187,6 +187,14 @@ flowchart TD
 - **중복을 막는다.** 중간에 실패하면 이미 만든 이슈는 두고 남은 것만 이어서 등록한다. 요청의 어느 단계에서 끊겨도 이슈가 두 개로 유지되는지 시험했다.
 - **제보 속 `@이름`과 `#번호`를 무력화한다.** 제보 글 때문에 엉뚱한 사람에게 알림이 가거나 다른 이슈에 연결되지 않게 한다.
 
+실제로 등록한 예시
+
+| 제보 | 등록한 이슈 |
+| --- | --- |
+| 증상 하나: 자막이 네모로 보임 | [#1](https://github.com/zslayer-dev/game-bug-report-router/issues/1) |
+| 증상 둘: 화면이 굳었다 풀리고 활이 투명해짐 | [#2](https://github.com/zslayer-dev/game-bug-report-router/issues/2), [#3](https://github.com/zslayer-dev/game-bug-report-router/issues/3) |
+| 넘김: 화면이 굳어 바로 꺼 버림 | [#4](https://github.com/zslayer-dev/game-bug-report-router/issues/4) |
+
 ### 처리한 예시: 증상이 둘
 
 > 안개 숲에서 활을 당기면 화면이 1초씩 굳었다 풀리고, 손에 든 활이 투명해져요
