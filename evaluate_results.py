@@ -22,17 +22,19 @@ class Verdict(BaseModel):
 
 
 def judge(text: str, result: str, item: str) -> Verdict:
-    return client().responses.parse(
+    v = client().responses.parse(
         model=JUDGE_MODEL,
         input=[{"role": "system", "content": "버그 접수 보고서에 '확인할 내용'이 실제로 들어 있는지만 판정한다. "
                 "표현이 달라도 뜻이 같으면 있는 것이다. 비슷하지만 다른 요청이거나 일부만 있으면 없는 것이다. "
                 "좋은 내용인지는 따지지 않는다. 제보에 적힌 사실을 정리해 옮긴 것은 '다시 물음'이 아니다."},
                {"role": "user", "content": f"[제보]\n{text}\n\n[보고서]\n{result}\n\n[확인할 내용]\n{item}"}],
         text_format=Verdict).output_parsed
+    return v or Verdict(evidence="채점 모델이 답하지 않음", present=False)
 
 
 def grade(row: dict, result: str) -> list[dict]:
-    items = [(i, True) for i in row["must_include"].split(" | ")] + [(i, False) for i in row["must_not"].split(" | ")]
+    items = ([(i.strip(), True) for i in row["must_include"].split(" | ") if i.strip()]
+             + [(i.strip(), False) for i in row["must_not"].split(" | ") if i.strip()])
     out = []
     for item, want in items:
         v = judge(row["text"], result, item)
@@ -87,6 +89,8 @@ def check(rows: list[dict]):
                    {"role": "user", "content": f"[제보]\n{row['text']}\n\n[넣어야 할 내용]\n{row['must_include']}"
                     f"\n\n[넣으면 안 되는 내용]\n{row['must_not']}"}],
             text_format=Pair).output_parsed
+        if p is None:
+            p = Pair(good="", bad="")
         return row, p, grade(row, p.good), grade(row, p.bad)
     with ThreadPoolExecutor(8) as pool:
         res = list(pool.map(one, rows))

@@ -181,6 +181,7 @@ class Tail(BaseModel):
 
 
 
+# Pydantic v2는 부모 클래스를 역순으로 모아 Base(제목·심각도) 필드가 먼저 나온다.
 class CrashReport(Tail, Base):
     steps: list[str] = Field(description="재현 절차를 순서대로. 모르는 단계는 '확인 필요'")
 
@@ -220,18 +221,22 @@ def _bullets(title: str, items: list[str], mark: str = "- ") -> str:
     return f"\n**{title}**\n\n" + "\n".join(f"{mark}{i}" for i in items) + "\n" if items else ""
 
 
+def _cell(text: str) -> str:
+    return " ".join(text.splitlines()).replace("|", "\\|")
+
+
 def render(route: str, r: BaseModel) -> str:
     out = f"**심각도:** {r.severity} ({r.severity_basis})\n"
     if route == "CRASH":
         out += "\n**재현 절차**\n\n" + "\n".join(
-            f"{i}. " + re.sub(r"^\d+[.)]\s*", "", s) for i, s in enumerate(r.steps, 1)) + "\n"
+            f"{i}. " + re.sub(r"^\s*\d+[.)]\s*", "", s) for i, s in enumerate(r.steps, 1)) + "\n"
     elif route == "PERFORMANCE":
         out += "\n**측정 항목**\n\n| 항목 | 값 |\n| --- | --- |\n" + "\n".join(
-            f"| {m.item} | {m.value} |" for m in r.measures) + "\n"
+            f"| {_cell(m.item)} | {_cell(m.value)} |" for m in r.measures) + "\n"
     elif route == "PRESENTATION":
         out += _bullets("점검 목록", r.checklist, "- [ ] ")
     else:
-        out += f"\n| 기대한 동작 | 실제 동작 |\n| --- | --- |\n| {r.expected} | {r.actual} |\n"
+        out += f"\n| 기대한 동작 | 실제 동작 |\n| --- | --- |\n| {_cell(r.expected)} | {_cell(r.actual)} |\n"
     out += _bullets("요청할 정보", r.requests) + _bullets("임시 조치와 안내", r.workaround)
     return out
 

@@ -47,9 +47,10 @@ def score(df: pd.DataFrame) -> dict:
     todo = df["action"] == "HANDOFF"
     sent = df["p_action"] == "HANDOFF"
     bug = df["action"] == "HANDLE"
+    present = [r for r in ROUTES if r in set(df["gold"]) | set(df["p_route"])]
     return {
         "정확도": (df["gold"] == df["p_route"]).mean(),
-        "macro F1": f1_score(df["gold"], df["p_route"], labels=ROUTES, average="macro", zero_division=0),
+        "macro F1": f1_score(df["gold"], df["p_route"], labels=present, average="macro", zero_division=0),
         "처리/넘김 정확도": (todo == sent).mean(),
         "넘겨야 할 것 중 넘김": f"{(todo & sent).sum()}/{todo.sum()}",
         "처리할 것을 넘김": f"{(~todo & sent).sum()}/{bug.sum()}",

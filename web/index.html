@@ -3,90 +3,822 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>제보 접수 - 잿빛 항로 QA</title>
+<title>잿빛 항로 QA — 제보 접수</title>
 <link rel="icon" href="data:,">
 <style>
-:root { color-scheme: light; --line: #c3c7ca; --head: #e8eaeb; --ink: #1f2224; --dim: #5d6468; --link: #174f86; }
+:root {
+  color-scheme: light;
+  /* Atlassian Design System (Jira Cloud) tokens */
+  --ds-surface: #ffffff;
+  --ds-surface-sunken: #f7f8f9;
+  --ds-surface-hovered: #f1f2f4;
+  --ds-surface-pressed: #dcdfe4;
+  --ds-border: #dfe1e6;
+  --ds-border-input: #8590a2;
+  --ds-border-focused: #388bff;
+
+  --ds-text: #172b4d;
+  --ds-text-subtle: #44546f;
+  --ds-text-subtlest: #626f86;
+
+  --ds-blue: #0c66e4;
+  --ds-blue-hover: #0055cc;
+  --ds-blue-active: #09326c;
+  --ds-blue-subtlest: #e9f2ff;
+  --ds-blue-text: #0055cc;
+
+  --ds-green-bg: #dcfff1;
+  --ds-green-text: #216e4e;
+  --ds-yellow-bg: #fff7d6;
+  --ds-yellow-text: #974f0c;
+  --ds-red-bg: #ffeceb;
+  --ds-red-text: #ae2e24;
+  --ds-purple-bg: #f3f0ff;
+  --ds-purple-text: #5e4db2;
+  --ds-neutral-bg: #091e420f;
+  --ds-neutral-text: #44546f;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; background: #fff; color: var(--ink); font: 13px/1.55 "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; word-break: keep-all; overflow-wrap: anywhere; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font: 14px/1.42857 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 button, select, textarea { font: inherit; color: inherit; }
-a, .link { color: var(--link); }
-.link { background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; text-align: left; }
-:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+a { color: var(--ds-blue); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--ds-border-focused); outline-offset: 1px; }
 
-.bar { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: center; padding: 6px 12px; background: #33383b; color: #f1f2f2; }
-.bar b { font-weight: 700; }
-.bar .right { margin-left: auto; }
-.bar a { color: #d5e3f0; }
+/* ── Top Navigation (Jira Cloud 48px) ───────────────────── */
+.topnav {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  background: var(--ds-surface);
+  border-bottom: 1px solid var(--ds-border);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+}
 
-.wrap { display: grid; grid-template-columns: 340px minmax(0, 1fr); min-height: calc(100vh - 33px); }
-.side { border-right: 1px solid var(--line); background: #f6f7f7; }
-.side form { padding: 10px 12px 12px; border-bottom: 1px solid var(--line); }
-label { display: block; margin-bottom: 3px; font-weight: 700; }
-textarea { display: block; width: 100%; height: 112px; padding: 6px 7px; border: 1px solid #9ca2a6; background: #fff; resize: vertical; }
-.row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.row label { margin: 0; font-weight: 400; }
-select { padding: 3px 4px; border: 1px solid #9ca2a6; background: #fff; min-width: 0; }
-.btn { padding: 4px 14px; border: 1px solid #7e868a; background: #ebedee; cursor: pointer; white-space: nowrap; }
-.btn:hover { background: #dfe2e4; }
-.btn:disabled { color: #878d90; border-color: #bcc1c4; cursor: default; background: #f1f2f2; }
-.row .btn { margin-left: auto; }
-.samples { margin-top: 9px; color: var(--dim); }
-.samples .link { margin-right: 9px; }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ds-text);
+  padding-right: 12px;
+  border-right: 1px solid var(--ds-border);
+}
 
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
-th { background: var(--head); font-weight: 700; }
-.list th, .list td { border-width: 0 0 1px; }
-.list td { background: #fff; }
-.list tr.on td { background: #dbe6f0; }
-.list th, .list td:first-child, .list td:last-child { white-space: nowrap; }
-.list .link { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-decoration: none; color: var(--ink); }
-.list .link:hover { text-decoration: underline; }
+.nav-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--ds-text-subtle);
+}
 
-main { padding: 12px 18px 40px; min-width: 0; }
-h1 { margin: 0 0 8px; font-size: 16px; }
-h2 { margin: 0; padding: 5px 8px; font-size: 13px; border: 1px solid var(--line); border-bottom: 0; background: var(--head); }
-h2 span { font-weight: 400; color: var(--dim); }
-.props th { width: 96px; white-space: nowrap; }
-.said { white-space: pre-wrap; }
-.hold td { background: #fbe9c3; }
-.issues { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 14px; margin-top: 16px; align-items: start; }
-.issues .body { border: 1px solid var(--line); padding: 8px 10px 10px; }
-.body h3 { margin: 12px 0 3px; font-size: 13px; }
-.body h3:first-child, .body p:first-child { margin-top: 0; }
-.body p { margin: 0 0 6px; }
-.body ul, .body ol { margin: 0; padding-left: 20px; }
-.body ul.check { list-style: "☐  "; }
-details { margin-top: 12px; border-top: 1px dotted var(--line); padding-top: 6px; }
-summary { cursor: pointer; color: var(--link); }
-details .body { border: 0; padding: 6px 0 0; color: var(--dim); }
-.send { margin-top: 18px; }
-.send td .btn { margin-top: 6px; }
-.err { margin: 8px 0 0; color: #a11d1d; }
-.none { color: var(--dim); }
-@media (max-width: 820px) { .wrap { grid-template-columns: minmax(0, 1fr); } .side { border-right: 0; border-bottom: 1px solid var(--line); } }
+.nav-proj {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+
+.proj-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  background: #0747a6;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 3px;
+  border: 0;
+  background: var(--ds-neutral-bg);
+  color: var(--ds-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.1s ease;
+}
+.btn:hover:not(:disabled) { background: #091e4224; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.btn-primary {
+  background: var(--ds-blue);
+  color: #ffffff;
+}
+.btn-primary:hover:not(:disabled) { background: var(--ds-blue-hover); }
+.btn-primary:active:not(:disabled) { background: var(--ds-blue-active); }
+
+.nav-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--ds-text-subtlest);
+}
+
+.repo-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 3px;
+  background: var(--ds-surface-sunken);
+  border: 1px solid var(--ds-border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* ── Split Workspace ────────────────────────────────────── */
+.workspace {
+  display: grid;
+  grid-template-columns: 332px minmax(0, 1fr);
+  height: calc(100vh - 48px);
+}
+
+/* ── Left Navigator (Create Form + Issue List) ──────────── */
+.navigator {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ds-surface);
+  border-right: 1px solid var(--ds-border);
+}
+
+.intake-box {
+  padding: 12px 14px;
+  background: var(--ds-surface-sunken);
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.intake-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.intake-head label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text-subtle);
+}
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ds-text-subtlest);
+}
+
+.intake-box textarea {
+  display: block;
+  width: 100%;
+  height: 98px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--ds-border-input);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-size: 13.5px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.intake-box textarea:hover { background: #fafbfc; }
+.intake-box textarea:focus {
+  background: var(--ds-surface);
+  border-color: var(--ds-border-focused);
+  box-shadow: inset 0 0 0 1px var(--ds-border-focused);
+  outline: none;
+}
+
+.intake-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.intake-row select {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 3px;
+  border: 1px solid var(--ds-border-input);
+  background: var(--ds-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+.intake-row select:focus {
+  border-color: var(--ds-border-focused);
+  box-shadow: inset 0 0 0 1px var(--ds-border-focused);
+  outline: none;
+}
+
+.samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 9px;
+  font-size: 12px;
+  color: var(--ds-text-subtlest);
+}
+
+.sample-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--ds-blue);
+  cursor: pointer;
+  font-size: 12px;
+}
+.sample-btn:hover { text-decoration: underline; }
+
+.err {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 3px;
+  background: var(--ds-red-bg);
+  color: var(--ds-red-text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.list-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+}
+
+.filter-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--ds-text-subtlest);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.filter-tab:hover { background: var(--ds-surface-hovered); color: var(--ds-text); }
+.filter-tab.on { background: var(--ds-blue-subtlest); color: var(--ds-blue-text); font-weight: 600; }
+.filter-cnt {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--ds-neutral-bg);
+  color: inherit;
+}
+.filter-tab.on .filter-cnt { background: rgba(12, 102, 228, 0.14); }
+
+.btn-subtle {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-subtlest);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-subtle:hover { background: var(--ds-red-bg); color: var(--ds-red-text); }
+
+.issue-list {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.list-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  cursor: pointer;
+  transition: background 0.08s ease;
+}
+.list-item:hover { background: var(--ds-surface-hovered); }
+.list-item.on {
+  background: var(--ds-blue-subtlest);
+  box-shadow: inset 3px 0 0 var(--ds-blue);
+}
+
+.li-summary {
+  font-size: 13.5px;
+  color: var(--ds-text);
+  line-height: 1.4;
+  margin-bottom: 6px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.list-item.on .li-summary { font-weight: 500; }
+
+.li-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.issue-key {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text-subtlest);
+}
+.list-item.on .issue-key { color: var(--ds-blue-text); }
+
+.li-foot .lozenge { margin-left: auto; }
+
+.list-empty {
+  padding: 24px 14px;
+  font-size: 13px;
+  color: var(--ds-text-subtlest);
+  text-align: center;
+}
+
+/* ── Jira Lozenge & Type Icons ──────────────────────────── */
+.lozenge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+  background: var(--ds-neutral-bg);
+  color: var(--ds-neutral-text);
+  white-space: nowrap;
+}
+.loz-blue { background: var(--ds-blue-subtlest); color: var(--ds-blue-text); }
+.loz-green { background: var(--ds-green-bg); color: var(--ds-green-text); }
+.loz-yellow { background: var(--ds-yellow-bg); color: var(--ds-yellow-text); }
+.loz-red { background: var(--ds-red-bg); color: var(--ds-red-text); }
+.loz-purple { background: var(--ds-purple-bg); color: var(--ds-purple-text); }
+
+.type-ico {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* ── Right Detail View (Jira 2-Column Issue View) ───────── */
+main {
+  overflow-y: auto;
+  min-width: 0;
+  background: var(--ds-surface);
+}
+
+.empty-view {
+  padding: 48px 32px;
+  color: var(--ds-text-subtlest);
+  font-size: 14px;
+}
+
+.issue-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 304px;
+  min-height: 100%;
+}
+
+.issue-main {
+  padding: 20px 28px 48px;
+  min-width: 0;
+}
+
+.breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ds-text-subtlest);
+  margin-bottom: 10px;
+}
+
+.issue-h1 {
+  margin: 0 0 18px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ds-text);
+}
+
+.sec-block {
+  margin-bottom: 24px;
+}
+
+.sec-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ds-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sec-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--ds-neutral-bg);
+  color: var(--ds-text-subtle);
+}
+
+.desc-box {
+  padding: 12px 14px;
+  border-radius: 3px;
+  background: var(--ds-surface-sunken);
+  border: 1px solid var(--ds-border);
+  white-space: pre-wrap;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ds-text);
+}
+
+/* Jira Warning Section Message */
+.sec-msg {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 16px;
+  border-radius: 3px;
+  background: #fffae6;
+  border: 1px solid #ffe380;
+  margin-bottom: 22px;
+}
+
+.sec-msg-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--ds-text);
+  margin-bottom: 3px;
+}
+
+.sec-msg-body {
+  font-size: 13.5px;
+  color: var(--ds-text-subtle);
+}
+
+/* Child / Generated QA Issues */
+.child-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.child-card {
+  border: 1px solid var(--ds-border);
+  border-radius: 3px;
+  background: var(--ds-surface);
+  box-shadow: 0 1px 1px rgba(9, 30, 66, 0.08);
+}
+
+.child-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--ds-surface-sunken);
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.child-title {
+  font-weight: 600;
+  font-size: 14.5px;
+  color: var(--ds-text);
+  flex: 1;
+  min-width: 180px;
+}
+
+.prio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text-subtle);
+}
+
+.body {
+  padding: 14px 16px;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.sev-basis {
+  padding: 7px 10px;
+  margin-bottom: 12px;
+  border-radius: 3px;
+  background: var(--ds-surface-sunken);
+  color: var(--ds-text-subtle);
+  font-size: 13px;
+}
+
+.body h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.body h3:first-child { margin-top: 0; }
+.body p { margin: 0 0 8px; }
+.body p:last-child { margin-bottom: 0; }
+
+.body code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--ds-neutral-bg);
+  color: var(--ds-text);
+}
+
+.body ul, .body ol { margin: 0 0 6px; padding-left: 20px; }
+.body li { margin-bottom: 3px; }
+.body ul.check { list-style: "☐  "; padding-left: 18px; }
+
+.body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 6px 0 10px;
+  font-size: 13px;
+}
+.body th, .body td {
+  border: 1px solid var(--ds-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.body th {
+  background: var(--ds-surface-sunken);
+  font-weight: 600;
+  color: var(--ds-text-subtle);
+}
+
+.related-row {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-sunken);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+details.guide {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ds-border);
+}
+details.guide summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ds-text-subtlest);
+  user-select: none;
+}
+details.guide summary:hover { color: var(--ds-text); }
+details.guide .body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--ds-surface-sunken);
+  border: 1px solid var(--ds-border);
+  border-radius: 3px;
+  font-size: 12.5px;
+  color: var(--ds-text-subtle);
+}
+
+/* GitHub Linked Section */
+.gh-panel {
+  border: 1px solid var(--ds-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.gh-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ds-border);
+  font-size: 13px;
+}
+.gh-row:last-child { border-bottom: 0; }
+
+.gh-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--ds-surface-sunken);
+}
+
+.gh-hint {
+  font-size: 12.5px;
+  color: var(--ds-text-subtlest);
+}
+
+/* ── Right Details Sidebar (Jira Details Accordion) ─────── */
+.issue-aside {
+  padding: 20px 20px 36px 0;
+  min-width: 0;
+}
+
+.status-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.status-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.st-handle { background: var(--ds-green-bg); color: var(--ds-green-text); }
+.st-handoff { background: var(--ds-yellow-bg); color: var(--ds-yellow-text); }
+.st-done { background: var(--ds-blue-subtlest); color: var(--ds-blue-text); }
+
+.details-box {
+  border: 1px solid var(--ds-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.details-head {
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ds-text);
+  border-bottom: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+}
+
+.details-body {
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  font-size: 13px;
+}
+
+.field-k {
+  color: var(--ds-text-subtlest);
+  font-weight: 500;
+  padding-top: 1px;
+}
+
+.field-v {
+  color: var(--ds-text);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.field-reason {
+  color: var(--ds-text-subtle);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.conf-num {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.conf-sub {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ds-text-subtlest);
+}
+.conf-low { color: var(--ds-red-text); }
+
+/* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 1080px) {
+  .issue-view { grid-template-columns: minmax(0, 1fr); }
+  .issue-aside { padding: 0 28px 36px; }
+}
+@media (max-width: 820px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .navigator { border-right: 0; border-bottom: 1px solid var(--ds-border); }
+  .issue-list { max-height: 280px; }
+  .issue-main { padding: 16px; }
+  .issue-aside { padding: 0 16px 28px; }
+}
 </style>
 </head>
 <body>
-<div class="bar"><b>잿빛 항로 QA</b><span>제보 접수</span><span class="right" id="repo"></span></div>
-<div class="wrap">
-  <div class="side">
-    <form id="form">
-      <label for="text">제보 내용</label>
-      <textarea id="text" maxlength="4000" required></textarea>
-      <div class="row">
-        <label for="router">분류</label>
-        <select id="router"><option value="llm">LLM</option><option value="decision">Decisions API</option><option value="rule">키워드 규칙</option></select>
-        <button class="btn" id="go">접수</button>
+<header class="topnav">
+  <div class="brand">
+    <span class="proj-avatar">A</span>
+    <span>잿빛 항로 QA</span>
+  </div>
+  <div class="nav-crumb">
+    <span>프로젝트</span>
+    <span>/</span>
+    <span class="nav-proj">제보 접수 (ASH)</span>
+  </div>
+  <button type="button" class="btn btn-primary" id="newBtn">만들기</button>
+  <div class="nav-right" id="repo"></div>
+</header>
+
+<div class="workspace">
+  <aside class="navigator">
+    <form class="intake-box" id="form">
+      <div class="intake-head">
+        <label for="text">새 버그 제보 접수</label>
+        <span class="kbd">Ctrl+Enter</span>
+      </div>
+      <textarea id="text" maxlength="4000" required placeholder="플레이어가 보낸 버그 제보를 입력하세요"></textarea>
+      <div class="intake-row">
+        <select id="router" aria-label="분류 방식">
+          <option value="llm">LLM</option>
+          <option value="decision">Decisions API</option>
+          <option value="rule">키워드 규칙</option>
+        </select>
+        <button class="btn btn-primary" id="go">접수</button>
       </div>
       <p class="err" id="err" role="alert" hidden></p>
-      <div class="samples" id="samples">예시: </div>
+      <div class="samples" id="samples"><span>예시:</span></div>
     </form>
-    <table class="list"><thead><tr><th>번호</th><th>제보</th><th>상태</th></tr></thead><tbody id="list"></tbody></table>
-  </div>
+    <div class="list-bar" id="filters" role="tablist" aria-label="제보 상태 필터"></div>
+    <div class="issue-list" id="list"></div>
+  </aside>
+
   <main id="main" aria-live="polite"></main>
 </div>
+
 <script>
 const SAMPLES = {
   "자막 깨짐": "대장장이한테 말 걸면 대사는 나오는데 자막이 전부 네모로만 보여요. 해상도는 1920x1080이에요.",
@@ -94,25 +826,100 @@ const SAMPLES = {
   "강제 종료": "문을 여는데 화면이 굳어서 바로 꺼버렸어요. 기다려 보진 않았어요",
   "건의": "겨울 지역도 만들어 주세요! 눈사람도 있으면 좋겠어요",
 };
-const $ = id => document.getElementById(id);
-const S = { repo: "", reports: [], cur: 0, waiting: "" };
+const ROUTERS = { llm: "LLM", decision: "Decisions API", rule: "키워드 규칙" };
+const ROUTE_META = {
+  "크래시": { loz: "loz-red", bg: "#E5493A", kind: "bug" },
+  "게임플레이": { loz: "loz-yellow", bg: "#E97F33", kind: "task" },
+  "성능": { loz: "loz-blue", bg: "#2684FF", kind: "bolt" },
+  "표현": { loz: "loz-purple", bg: "#6554C0", kind: "eye" },
+  "그 밖": { loz: "", bg: "#626F86", kind: "q" },
+};
 
-// 글자는 모두 텍스트로만 넣는다. 제보에 든 HTML이 실행되지 않는다.
+const $ = id => document.getElementById(id);
+const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all" };
+
+// 텍스트 노드로만 삽입해 제보 원문 내 HTML 실행을 차단한다.
 function el(tag, props = {}, ...kids) {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids.filter(k => k !== null));
+  const { style, ...rest } = props;
+  const e = Object.assign(document.createElement(tag), rest);
+  if (style) e.style.cssText = style;
+  e.append(...kids.filter(k => k !== null && k !== undefined && k !== false));
   return e;
 }
+
+function svgEl(tag, attrs = {}, ...kids) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  e.append(...kids);
+  return e;
+}
+
+// Jira 16x16 이슈 유형 아이콘
+function typeIcon(routeName) {
+  const m = ROUTE_META[routeName] || ROUTE_META["그 밖"];
+  const inner = m.kind === "bug"
+    ? svgEl("circle", { cx: 8, cy: 8, r: 3.2, fill: "#fff" })
+    : m.kind === "bolt"
+    ? svgEl("path", { d: "M9 3.5L5.2 8.6h2.7L7 12.5l3.8-5.1H8.1L9 3.5Z", fill: "#fff" })
+    : m.kind === "eye"
+    ? svgEl("path", { d: "M3.5 8s1.7-3 4.5-3 4.5 3 4.5 3-1.7 3-4.5 3-4.5-3-4.5-3Zm4.5 1.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8Z", fill: "#fff" })
+    : m.kind === "task"
+    ? svgEl("path", { d: "M5 8.2 7.1 10.3 11.2 6", stroke: "#fff", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round", fill: "none" })
+    : svgEl("path", { d: "M6.5 6.4a1.6 1.6 0 1 1 2.4 1.4c-.6.4-.9.7-.9 1.3M8 11.4v.2", stroke: "#fff", "stroke-width": 1.6, "stroke-linecap": "round", fill: "none" });
+
+  return el("span", { className: "type-ico", style: `background:${m.bg}`, title: routeName },
+    svgEl("svg", { width: 16, height: 16, viewBox: "0 0 16 16" }, inner));
+}
+
+// Jira 우선순위/심각도 아이콘
+function prioIcon(sev) {
+  if (sev === "S1") {
+    return svgEl("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none" },
+      svgEl("path", { d: "M3.5 8.5 8 4l4.5 4.5M3.5 12.5 8 8l4.5 4.5", stroke: "#DE350B", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  }
+  if (sev === "S2") {
+    return svgEl("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none" },
+      svgEl("path", { d: "M3.5 10.5 8 6l4.5 4.5", stroke: "#E97F33", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+  }
+  if (sev === "S3") {
+    return svgEl("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none" },
+      svgEl("path", { d: "M3.5 6.5h9M3.5 9.5h9", stroke: "#626F86", "stroke-width": 1.8, "stroke-linecap": "round" }));
+  }
+  return svgEl("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none" },
+    svgEl("circle", { cx: 8, cy: 8, r: 5.5, stroke: "#974F0C", "stroke-width": 1.6 }),
+    svgEl("path", { d: "M8 5.2v3.3M8 10.7v.3", stroke: "#974F0C", "stroke-width": 1.6, "stroke-linecap": "round" }));
+}
+
+function warnIcon() {
+  return svgEl("svg", { width: 18, height: 18, viewBox: "0 0 20 20", fill: "none", style: "flex-shrink:0;margin-top:1px" },
+    svgEl("path", { d: "M10 2.5 18.2 17H1.8L10 2.5Z", fill: "#FF991F" }),
+    svgEl("path", { d: "M10 7.5v4.3M10 14.1v.4", stroke: "#172B4D", "stroke-width": 1.8, "stroke-linecap": "round" }));
+}
+
+function routeLozenge(name) {
+  const m = ROUTE_META[name] || ROUTE_META["그 밖"];
+  return el("span", { className: `lozenge ${m.loz}` }, name);
+}
+
 function inline(text) {
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).map(t =>
-    t.startsWith("**") ? el("b", {}, t.slice(2, -2)) : t.startsWith("`") ? el("code", {}, t.slice(1, -1)) : t);
+    t.startsWith("**") ? el("strong", {}, t.slice(2, -2))
+    : t.startsWith("`") ? el("code", {}, t.slice(1, -1))
+    : t
+  );
 }
-// 이슈 본문에 쓰는 만큼만 지원하는 마크다운: 소제목, 목록, 표
-function markdown(text) {
+
+function markdown(text, extractBasis = false) {
   const box = el("div", { className: "body" });
-  let list = null, table = null;
+  let list = null, table = null, gotBasis = false;
+
   for (const line of text.split("\n")) {
     let m;
+    if (extractBasis && !gotBasis && (m = line.match(/^\*\*심각도:\*\*\s*([^(]+?)\s*\((.*)\)\s*$/))) {
+      gotBasis = true;
+      box.append(el("div", { className: "sev-basis" }, el("strong", {}, "심각도 근거: "), m[2]));
+      continue;
+    }
     if ((m = line.match(/^(- \[ \] |- |\d+\. )(.*)/))) {
       const kind = /^\d/.test(m[1]) ? "ol" : "ul";
       if (!list) box.append(list = el(kind, { className: m[1].includes("[") ? "check" : "" }));
@@ -122,7 +929,7 @@ function markdown(text) {
     list = null;
     if (line.startsWith("|")) {
       if (/^\|[\s|-]+\|$/.test(line) && table) continue;
-      const cells = line.slice(1, -1).split(" | ").map(c => c.trim());
+      const cells = line.slice(1, -1).split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, "|").trim());
       const tag = table ? "td" : "th";
       if (!table) box.append(table = el("table"));
       table.append(el("tr", {}, ...cells.map(c => el(tag, {}, ...inline(c)))));
@@ -134,86 +941,296 @@ function markdown(text) {
   }
   return box;
 }
-const prop = (name, ...value) => el("tr", {}, el("th", { scope: "row" }, name), el("td", {}, ...value));
 
-function status(r) {
-  if (r.finished) return "등록 " + r.registered.map(d => "#" + d.number).join(" ");
-  return r.handoff ? "담당자 확인" : `이슈 ${r.issues.length}`;
+function listStatus(r) {
+  if (r.finished) return { text: r.registered.map(d => "#" + d.number).join(" "), cls: "loz-blue" };
+  if (r.handoff) return { text: "담당자 확인", cls: "loz-yellow" };
+  return { text: `이슈 ${r.issues.length}`, cls: "loz-green" };
 }
+
+function filteredReports() {
+  if (S.filter === "handle") return S.reports.filter(r => !r.handoff);
+  if (S.filter === "handoff") return S.reports.filter(r => Boolean(r.handoff));
+  return S.reports;
+}
+
+function drawFilters() {
+  const counts = {
+    all: S.reports.length,
+    handle: S.reports.filter(r => !r.handoff).length,
+    handoff: S.reports.filter(r => Boolean(r.handoff)).length,
+  };
+  const defs = [
+    ["all", "전체"],
+    ["handle", "이슈"],
+    ["handoff", "담당자 확인"],
+  ];
+  $("filters").replaceChildren(...defs.map(([key, label]) =>
+    el("button", {
+      type: "button",
+      role: "tab",
+      className: "filter-tab" + (S.filter === key ? " on" : ""),
+      onclick: () => {
+        S.filter = key;
+        const vis = filteredReports();
+        if (vis.length && !vis.some(x => x.no === S.cur)) S.cur = vis[vis.length - 1].no;
+        draw();
+      },
+    }, label, el("span", { className: "filter-cnt" }, String(counts[key])))));
+}
+
 function drawList() {
-  const rows = S.reports.slice().reverse().map(r => el("tr", { className: r.no === S.cur ? "on" : "" },
-    el("td", {}, String(r.no)),
-    el("td", {}, el("button", { className: "link", onclick: () => { S.cur = r.no; draw(); } }, r.text)),
-    el("td", {}, status(r))));
-  if (S.waiting) rows.unshift(el("tr", {}, el("td", {}, "-"), el("td", {}, S.waiting.slice(0, 60)), el("td", {}, "처리 중")));
-  if (!rows.length) rows.push(el("tr", {}, el("td", { colSpan: 3, className: "none" }, "접수한 제보가 없습니다.")));
-  $("list").replaceChildren(...rows);
+  drawFilters();
+  const items = [];
+
+  if (S.waiting) {
+    items.push(el("div", { className: "list-item" },
+      el("div", { className: "li-summary" }, S.waiting.slice(0, 80)),
+      el("div", { className: "li-foot" },
+        el("span", { className: "issue-key" }, "ASH-..."),
+        el("span", { className: "lozenge loz-blue" }, "분류 중"))));
+  }
+
+  for (const r of filteredReports().slice().reverse()) {
+    const st = listStatus(r);
+    items.push(el("button", {
+      type: "button",
+      className: "list-item" + (r.no === S.cur ? " on" : ""),
+      onclick: () => { S.cur = r.no; draw(); },
+    },
+      el("div", { className: "li-summary" }, r.text),
+      el("div", { className: "li-foot" },
+        typeIcon(r.route),
+        el("span", { className: "issue-key" }, `ASH-${r.no}`),
+        el("span", { className: `lozenge ${st.cls}` }, st.text))));
+  }
+
+  if (!items.length) {
+    items.push(el("div", { className: "list-empty" }, S.reports.length ? "해당 상태의 제보가 없습니다." : "접수된 제보가 없습니다."));
+  }
+  $("list").replaceChildren(...items);
 }
-function sendBox(r) {
-  const cell = el("td");
-  if (r.registered.length) cell.append(...r.registered.map(d => el("div", {},
-    d.url.startsWith("https://") ? el("a", { href: d.url, target: "_blank", rel: "noopener" }, `#${d.number}`) : `#${d.number}`, " " + d.title)));
-  else cell.append(...r.drafts.map(d => el("div", {}, d.title, el("span", { className: "none" }, "  " + d.labels.join(", ")))));
-  if (!r.finished) {
-    if (!S.repo) cell.append(el("div", { className: "none" }, "환경 변수 GITHUB_REPO에 저장소를 지정하면 등록할 수 있습니다."));
-    else {
-      const err = el("p", { className: "err" });
-      const btn = el("button", { className: "btn" }, r.registered.length ? "이어서 등록" : "GitHub에 등록");
-      btn.onclick = async () => {
-        btn.disabled = true; btn.textContent = "등록 중"; err.textContent = "";
-        try { put(await post(`/api/reports/${r.no}/register`)); draw(); }
-        catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = "다시 시도"; }
-      };
-      cell.append(el("div", { className: "none" }, "제보 원문도 함께 올라갑니다."), btn, err);
+
+function githubSection(r) {
+  const panel = el("div", { className: "gh-panel" });
+
+  if (r.registered.length) {
+    for (const d of r.registered) {
+      panel.append(el("div", { className: "gh-row" },
+        d.url.startsWith("https://")
+          ? el("a", { href: d.url, target: "_blank", rel: "noopener", style: "font-weight:600" }, `#${d.number}`)
+          : el("strong", {}, `#${d.number}`),
+        el("span", {}, d.title),
+        el("span", { className: "lozenge loz-blue", style: "margin-left:auto" }, "등록됨")));
+    }
+  } else {
+    for (const d of r.drafts) {
+      panel.append(el("div", { className: "gh-row" },
+        el("span", { style: "font-weight:500" }, d.title),
+        ...d.labels.map(lb => el("span", { className: "lozenge" }, lb))));
     }
   }
-  return el("table", { className: "props send" }, el("tr", {}, el("th", { scope: "row" }, r.finished ? "등록됨" : "등록할 이슈"), cell));
+
+  if (!r.finished) {
+    const foot = el("div", { className: "gh-foot" });
+    if (!S.repo) {
+      foot.append(el("span", { className: "gh-hint" }, "환경 변수 GITHUB_REPO를 설정하면 GitHub Issues에 등록할 수 있습니다."));
+    } else {
+      foot.append(el("span", { className: "gh-hint" }, "제보 원문도 함께 등록됩니다."));
+      const err = el("p", { className: "err", hidden: true, style: "width:100%" });
+      const btn = el("button", { type: "button", className: "btn btn-primary" }, r.registered.length ? "이어서 등록" : "GitHub에 등록");
+      btn.onclick = async () => {
+        btn.disabled = true; btn.textContent = "등록 중..."; err.hidden = true; err.textContent = "";
+        try { put(await post(`/api/reports/${r.no}/register`)); draw(); }
+        catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = false; btn.textContent = "다시 시도"; }
+      };
+      foot.append(btn, err);
+    }
+    panel.append(foot);
+  }
+
+  return el("section", { className: "sec-block" },
+    el("h2", { className: "sec-title" },
+      r.finished ? "연결된 GitHub 이슈" : "GitHub 등록 예정",
+      el("span", { className: "sec-count" }, String(r.registered.length || r.drafts.length))),
+    panel);
 }
+
 function drawMain() {
   const r = S.reports.find(x => x.no === S.cur);
-  if (!r) return $("main").replaceChildren(el("p", { className: "none" }, "왼쪽에 제보를 적고 접수하세요."));
-  const props = el("table", { className: "props" },
-    prop("원문", el("div", { className: "said" }, r.text)),
-    prop("범주", r.alt ? `${r.route} 또는 ${r.alt}` : r.sub ? `${r.route}, ${r.sub}` : r.route),
-    prop("넘기기", r.handoff ? `넘김. ${r.handoff}` : "처리"),
-    prop("확신도", `${r.confidence.toFixed(2)} (기준 ${r.threshold.toFixed(2)})`),
-    prop("판단 근거", r.reason));
-  if (r.handoff) props.rows[2].className = "hold";
-  const issues = r.issues.map((i, n) => {
-    const body = markdown(i.body), other = r.issues[1 - n];
-    if (other) body.append(el("h3", {}, "연관 이슈"), el("p", {}, `${other.route}, ${other.title}`));
-    body.append(el("details", {}, el("summary", {}, "적용한 가이드"), markdown(i.guide)));
-    return el("section", {}, el("h2", {}, el("span", {}, i.route + "  "), i.title), body);
+  if (!r) {
+    return $("main").replaceChildren(
+      el("div", { className: "empty-view" }, "왼쪽에서 버그 제보를 접수하거나 목록에서 항목을 선택하세요."));
+  }
+
+  const summaryTitle = r.issues.length === 1
+    ? r.issues[0].title
+    : r.issues.length > 1
+    ? `${r.issues[0].title} 외 ${r.issues.length - 1}건`
+    : r.text.length > 52 ? r.text.slice(0, 52) + "…" : r.text;
+
+  const breadcrumbs = el("div", { className: "breadcrumbs" },
+    typeIcon(r.route),
+    el("span", {}, "잿빛 항로"),
+    el("span", {}, "/"),
+    el("span", { style: "font-weight:600;color:var(--ds-text-subtle)" }, `ASH-${r.no}`));
+
+  const descBlock = el("section", { className: "sec-block" },
+    el("h2", { className: "sec-title" }, "제보 원문"),
+    el("div", { className: "desc-box" }, r.text));
+
+  const handoffMsg = r.handoff ? el("div", { className: "sec-msg" },
+    warnIcon(),
+    el("div", {},
+      el("div", { className: "sec-msg-title" }, "담당자 확인 필요 — 자동 이슈 생성 보류"),
+      el("div", { className: "sec-msg-body" }, r.handoff))) : null;
+
+  const childCards = r.issues.map((i, n) => {
+    const body = markdown(i.body, true);
+    const other = r.issues[1 - n];
+    if (other) {
+      body.append(el("div", { className: "related-row" },
+        el("span", { style: "font-weight:600;color:var(--ds-text-subtlest)" }, "연관 이슈"),
+        routeLozenge(other.route),
+        el("span", {}, other.title)));
+    }
+    body.append(el("details", { className: "guide" },
+      el("summary", {}, "적용한 처리 가이드"),
+      markdown(i.guide, false)));
+
+    return el("article", { className: "child-card" },
+      el("div", { className: "child-head" },
+        typeIcon(i.route),
+        el("span", { className: "issue-key" }, `ASH-${r.no}-${n + 1}`),
+        routeLozenge(i.route),
+        el("span", { className: "child-title" }, i.title),
+        el("span", { className: "prio-pill" }, prioIcon(i.severity), i.severity)),
+      body);
   });
-  $("main").replaceChildren(el("h1", {}, `접수 ${r.no}`), props, el("div", { className: "issues" }, ...issues), sendBox(r));
+
+  const childrenSec = r.issues.length ? el("section", { className: "sec-block" },
+    el("h2", { className: "sec-title" },
+      "생성된 QA 이슈",
+      el("span", { className: "sec-count" }, String(r.issues.length))),
+    el("div", { className: "child-list" }, ...childCards)) : null;
+
+  const leftCol = el("div", { className: "issue-main" },
+    breadcrumbs,
+    el("h1", { className: "issue-h1" }, summaryTitle),
+    handoffMsg,
+    descBlock,
+    childrenSec,
+    githubSection(r));
+
+  // Right Details Sidebar (Jira Details)
+  const stCls = r.finished ? "st-done" : r.handoff ? "st-handoff" : "st-handle";
+  const stTxt = r.finished ? "GitHub 등록됨" : r.handoff ? "담당자 확인" : "이슈 생성됨";
+
+  const routeField = r.alt
+    ? [routeLozenge(r.route), el("span", { style: "color:var(--ds-text-subtlest);font-size:12px" }, "또는"), routeLozenge(r.alt)]
+    : r.sub
+    ? [routeLozenge(r.route), routeLozenge(r.sub)]
+    : [routeLozenge(r.route)];
+
+  const lowConf = r.confidence < r.threshold;
+
+  const field = (k, ...v) => el("div", { className: "field" },
+    el("div", { className: "field-k" }, k),
+    el("div", { className: "field-v" }, ...v));
+
+  const delBtn = el("button", {
+    type: "button",
+    className: "btn-subtle",
+    style: "margin-left:auto",
+    onclick: async () => {
+      try {
+        await req("DELETE", `/api/reports/${r.no}`);
+        S.reports = S.reports.filter(x => x.no !== r.no);
+        const vis = filteredReports();
+        S.cur = vis.length ? vis[vis.length - 1].no : (S.reports.length ? S.reports[S.reports.length - 1].no : 0);
+        draw();
+      } catch (e) {
+        $("err").textContent = e.message; $("err").hidden = false;
+      }
+    },
+  }, "삭제");
+
+  const aside = el("aside", { className: "issue-aside" },
+    el("div", { className: "status-header" },
+      el("span", { className: `status-btn ${stCls}` }, stTxt),
+      delBtn),
+    el("div", { className: "details-box" },
+      el("div", { className: "details-head" }, "세부 정보"),
+      el("div", { className: "details-body" },
+        field("분류 범주", ...routeField),
+        field("넘기기", r.handoff
+          ? el("span", { className: "lozenge loz-yellow" }, "담당자 넘김")
+          : el("span", { className: "lozenge loz-green" }, "자동 처리")),
+        field("확신도",
+          el("span", { className: "conf-num" + (lowConf ? " conf-low" : "") }, r.confidence.toFixed(2)),
+          el("span", { className: "conf-sub" }, `(기준 ${r.threshold.toFixed(2)})`)),
+        field("분류 방식", el("span", { className: "lozenge" }, ROUTERS[r.router] || r.router)),
+        field("생성 이슈", `${r.issues.length}건`),
+        field("판단 근거", el("span", { className: "field-reason" }, r.reason || "-")))));
+
+  $("main").replaceChildren(el("div", { className: "issue-view" }, leftCol, aside));
 }
+
 function draw() { drawList(); drawMain(); }
 function put(r) { S.reports = S.reports.filter(x => x.no !== r.no).concat(r).sort((a, b) => a.no - b.no); }
 
-async function post(url, data) {
-  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", "x-app": "bug-intake" }, body: JSON.stringify(data ?? {}) })
-    .catch(() => { throw new Error("서버에 연결할 수 없습니다."); });
+async function req(method, url, data) {
+  const init = { method, headers: { "x-app": "bug-intake" } };
+  if (data !== undefined) {
+    init.headers["content-type"] = "application/json";
+    init.body = JSON.stringify(data);
+  }
+  const res = await fetch(url, init).catch(() => { throw new Error("서버에 연결할 수 없습니다."); });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "요청을 처리하지 못했습니다.");
   return body;
 }
+const post = (url, data) => req("POST", url, data ?? {});
+
+$("newBtn").onclick = () => { $("text").focus(); };
+
 $("form").onsubmit = async ev => {
   ev.preventDefault();
   const text = $("text").value.trim();
   if (!text || S.waiting) return;
   S.waiting = text; $("go").disabled = true; $("err").hidden = true; drawList();
-  try { const r = await post("/api/reports", { text, router: $("router").value }); put(r); S.cur = r.no; $("text").value = ""; }
-  catch (e) { $("err").textContent = e.message; $("err").hidden = false; }
+  try {
+    const r = await post("/api/reports", { text, router: $("router").value });
+    put(r); S.cur = r.no; $("text").value = "";
+  } catch (e) {
+    $("err").textContent = e.message; $("err").hidden = false;
+  }
   S.waiting = ""; $("go").disabled = false; draw();
 };
+
 $("text").onkeydown = e => { if (e.ctrlKey && e.key === "Enter") $("form").requestSubmit(); };
+
 $("samples").append(...Object.entries(SAMPLES).map(([name, text]) =>
-  el("button", { type: "button", className: "link", onclick: () => { $("text").value = text; $("text").focus(); } }, name)));
+  el("button", {
+    type: "button",
+    className: "sample-btn",
+    onclick: () => { $("text").value = text; $("text").focus(); },
+  }, name)));
+
 fetch("/api/state").then(r => r.json()).then(s => {
-  Object.assign(S, s); S.cur = s.reports.length;
-  if (s.repo) $("repo").append("등록 저장소 ", el("a", { href: `https://github.com/${s.repo}/issues`, target: "_blank", rel: "noopener" }, s.repo));
+  Object.assign(S, s);
+  S.cur = s.reports.length ? s.reports[s.reports.length - 1].no : 0;
+  if (s.repo) {
+    $("repo").replaceChildren(
+      el("span", { className: "repo-tag" },
+        el("a", { href: `https://github.com/${s.repo}/issues`, target: "_blank", rel: "noopener" }, s.repo)));
+  }
   draw();
-}).catch(() => { $("err").textContent = "서버에 연결할 수 없습니다."; $("err").hidden = false; });
+}).catch(() => {
+  draw();
+  $("err").textContent = "서버에 연결할 수 없습니다.";
+  $("err").hidden = false;
+});
 </script>
 </body>
 </html>

@@ -2,3 +2,4 @@
 __pycache__/
 .env
 REPORT_메모.md
+data/reports.db
