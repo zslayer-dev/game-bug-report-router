@@ -1,0 +1,81 @@
+"""만든 이슈를 GitHub Issues에 등록한다. 사람이 화면에서 내용을 확인하고 버튼을 눌렀을 때만 부른다.
+
+GitHub CLI(gh)의 로그인을 그대로 쓰므로 코드나 저장소에 토큰을 두지 않는다.
+"""
+import json
+import re
+import shutil
+import subprocess
+from typing import Callable
+
+from agent import LABELS
+
+TRIAGE = "담당자 확인"
+
+
+class RegisterError(RuntimeError):
+    pass
+
+
+def gh_api(method: str, path: str, data: dict) -> dict:
+    gh = shutil.which("gh")
+    if not gh:
+        raise RegisterError("GitHub CLI(gh)가 설치되어 있지 않습니다")
+    p = subprocess.run([gh, "api", "-X", method, path, "--input", "-"], input=json.dumps(data).encode(),
+                       capture_output=True, timeout=30)
+    if p.returncode:
+        raise RegisterError(p.stderr.decode("utf-8", "replace").strip()[:300])
+    return json.loads(p.stdout or b"{}")
+
+
+def _safe(text: str) -> str:
+    """제보에 든 @이름이 실제 사용자에게 알림을 보내거나 #번호가 엉뚱한 이슈에 연결되지 않게 한다."""
+    return re.sub(r"([@#])(?=\w)", "\\1\u200b", text)
+
+
+def _quote(text: str) -> str:
+    return "\n".join("> " + line for line in _safe(text).splitlines())
+
+
+def drafts(out: dict) -> list[dict]:
+    """실행 결과를 등록할 이슈 목록으로 바꾼다. 넘긴 제보도 담당자가 볼 이슈 하나가 된다."""
+    origin = f"\n\n---\n**제보 원문**\n\n{_quote(out['text'])}"
+    if out["action"] == "HANDOFF":
+        names = [LABELS[r] for r in (out["route"], out.get("alt")) if r and r != "OTHER"]
+        head = " ".join(out["text"].split())
+        return [{
+            "title": _safe(f"[{TRIAGE}] {head[:40]}{'…' if len(head) > 40 else ''}"),
+            "labels": [TRIAGE] + names,
+            "body": f"**넘긴 이유:** {out['handoff_reason']}\n\n**후보 범주:** {', '.join(names) or '없음'}\n\n"
+                    f"**판단 근거:** {_safe(out['reason'])}{origin}",
+        }]
+    return [{"title": _safe(f"[{LABELS[i['route']]}] {i['title']}"),
+             "labels": [LABELS[i["route"]], f"심각도 {i['severity']}"],
+             "body": _safe(i["body"]) + origin} for i in out["issues"]]
+
+
+def register(out: dict, repo: str, done: list[dict], api: Callable = gh_api) -> None:
+    """done에 등록한 이슈를 하나씩 더한다. 중간에 실패해도 done을 다시 넘기면 남은 것만 등록한다."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
+        raise RegisterError("저장소는 '소유자/이름' 형식이어야 합니다")
+    items = drafts(out)
+    for item in items[len(done):]:
+        for label in item["labels"]:
+            try:
+                api("POST", f"repos/{repo}/labels", {"name": label})
+            except RegisterError as e:
+                if "already_exists" not in str(e) and "422" not in str(e):
+                    raise
+        body = item["body"] + (f"\n\n**연관 이슈:** #{done[0]['number']}" if done else "")
+        r = api("POST", f"repos/{repo}/issues", {"title": item["title"], "body": body, "labels": item["labels"]})
+        done.append({"number": r["number"], "url": r["html_url"], "title": item["title"], "linked": bool(done)})
+    # 첫 이슈는 둘째 이슈의 번호를 나중에 알 수 있으므로 마지막에 고쳐 연결한다
+    if len(items) == 2 and not done[0]["linked"]:
+        api("PATCH", f"repos/{repo}/issues/{done[0]['number']}",
+            {"body": items[0]["body"] + f"\n\n**연관 이슈:** #{done[1]['number']}"})
+        done[0]["linked"] = True
+
+
+def finished(out: dict, done: list[dict]) -> bool:
+    want = len(drafts(out))
+    return len(done) == want and (want == 1 or done[0]["linked"])
