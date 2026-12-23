@@ -13,12 +13,13 @@ from uuid import uuid4
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 
 from agent import HERE, LABELS, ROUTERS, ROUTES, THRESHOLDS, build, handle, handoff
 from register import RegisterError, drafts, finished, register
+from review import can_confirm, status, summary, to_csv
 from uploads import EXT, HEAD, MAX_FILES, UploadError, check_size, clean_name, kind_of
 
 PORT = int(os.environ.get("PORT", "8531"))
@@ -203,6 +204,7 @@ class NewComment(BaseModel):
 
 class NewRoute(BaseModel):
     routes: list[str] = Field(min_length=1, max_length=2)
+    unsure: bool = False  # 두 범주 중 하나로 정할 수 없어 담당자가 봐야 함
 
 
 def labels_of(out: dict) -> dict:
@@ -215,6 +217,7 @@ def view(r: dict) -> dict:
     return {
         "no": r["no"], "text": out["text"], "router": r["router"], "threshold": THRESHOLDS[r["router"]],
         **labels_of(out), "original": labels_of(out["original"]) if "original" in out else None,  # QA가 고쳤으면 처음 분류
+        "review": status(out), "can_confirm": can_confirm(out),
         "handoff": out["handoff_reason"] if out["action"] == "HANDOFF" else "",
         "issues": [{**i, "route": LABELS[i["route"]]} for i in out["issues"]],
         "drafts": [{"title": d["title"], "labels": d["labels"]} for d in drafts(out)],
@@ -270,18 +273,22 @@ def remove(no: int):
     return {"deleted": no}
 
 
-def reclassify(out: dict, routes: list[str]) -> dict:
+def reclassify(out: dict, routes: list[str], unsure: bool = False) -> dict:
     """QA가 고른 범주로 이슈를 다시 만든다. 범주마다 가이드와 형식이 달라 이름만 바꿀 수는 없다."""
-    first = out.get("original", out)
+    first = {k: v for k, v in out.get("original", out).items() if k != "confirmed"}
     route, sub = (sorted(routes, key=ROUTES.index) + [""])[:2]
-    same = {"route": route, "sub": sub, "action": "HANDOFF" if route == "OTHER" else "HANDLE"}
-    if all(first.get(k, "") == v for k, v in same.items()) and not first.get("alt"):
+    alt = ""
+    if unsure:
+        sub, alt = "", sub
+    action = "HANDOFF" if unsure or route == "OTHER" else "HANDLE"
+    if (first["action"], first.get("sub", ""), {first["route"], first.get("alt", "")}) == (action, sub, {route, alt}):
         return first  # 처음 분류로 돌아가면 처음 만든 이슈를 그대로 쓴다
-    new = {"text": first["text"], "route": route, "sub": sub, "alt": "", "undecided": False,
+    why = "QA가 두 범주 중 하나로 정할 수 없다고 판단함" if unsure else "QA가 버그가 아니라고 판단함" if route == "OTHER" else ""
+    new = {"text": first["text"], "route": route, "sub": sub, "alt": alt, "undecided": unsure,
            "confidence": first["confidence"], "reason": "QA가 분류를 고침", "original": first,
-           "action": same["action"], "handoff_reason": "QA가 버그가 아니라고 판단함" if route == "OTHER" else ""}
-    new.update(handoff(new) if route == "OTHER" else handle(new))
-    if new["action"] != same["action"]:
+           "action": action, "handoff_reason": why}
+    new.update(handoff(new) if action == "HANDOFF" else handle(new))
+    if new["action"] != action:
         raise RuntimeError(new["handoff_reason"])
     return new
 
@@ -299,10 +306,12 @@ def _editable(no: int) -> dict:
 def fix_route(no: int, new: NewRoute):
     if not set(new.routes) <= set(ROUTES) or len(set(new.routes)) != len(new.routes) or ("OTHER" in new.routes and len(new.routes) > 1):
         raise HTTPException(422, "범주는 두 개까지 고를 수 있고, '버그 아님'은 혼자만 고를 수 있습니다")
+    if new.unsure and len(new.routes) != 2:
+        raise HTTPException(422, "정할 수 없으면 후보 범주를 두 개 고르세요")
     with _lock_for(no):  # 다시 만드는 동안 예전 이슈가 등록되지 않게 한다
         r = _editable(no)
         try:
-            out = reclassify(r["out"], new.routes)
+            out = reclassify(r["out"], new.routes, new.unsure)
         except Exception as e:
             raise HTTPException(502, f"이슈를 다시 만들지 못해 분류를 그대로 두었습니다 ({type(e).__name__})") from e
         _save_out(no, out)
@@ -315,6 +324,40 @@ def undo_route(no: int):
         r = _editable(no)
         _save_out(no, r["out"].get("original", r["out"]))
         return view(_load_one(no))
+
+
+def _confirm(no: int, value: bool) -> dict:
+    with _lock_for(no):
+        r = _load_one(no)
+        if r is None:
+            raise HTTPException(404, "없는 접수 번호입니다")
+        if not can_confirm(r["out"]):
+            raise HTTPException(409, "이미 분류를 고쳤거나, AI가 이슈를 만들지 못한 제보입니다")
+        _save_out(no, {**r["out"], "confirmed": value})
+        return view(_load_one(no))
+
+
+@app.post("/api/reports/{no}/confirm")
+def confirm(no: int):
+    return _confirm(no, True)
+
+
+@app.delete("/api/reports/{no}/confirm")
+def unconfirm(no: int):
+    return _confirm(no, False)
+
+
+@app.get("/api/review")
+def review():
+    return summary(_load_all())
+
+
+@app.get("/api/review.csv")
+def review_csv():
+    # utf-8-sig: 엑셀에서 한글이 깨지지 않게 하고, evaluate.py도 이 형식으로 읽는다
+    return Response(to_csv(_load_all()).encode("utf-8-sig"), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": 'attachment; filename="evalset_real.csv"', "Cache-Control": "no-store",
+        "Cross-Origin-Resource-Policy": "same-origin"})
 
 
 @app.post("/api/reports/{no}/comments")

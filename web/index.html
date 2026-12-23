@@ -528,6 +528,15 @@ main {
 .fix-foot .btn { height: 28px; }
 .first-box { padding-top: 12px; border-top: 1px solid var(--ds-border); display: flex; flex-direction: column; gap: 12px; }
 
+/* ── 분류 현황 ─────────────────────────── */
+.review { padding: 24px 28px 48px; max-width: 860px; }
+.review p { margin: 0 0 16px; color: var(--ds-text-subtle); font-size: 13.5px; }
+.review table { border-collapse: collapse; width: 100%; font-size: 13px; }
+.review th, .review td { border: 1px solid var(--ds-border); padding: 7px 10px; text-align: left; }
+.review th { background: var(--ds-surface-sunken); font-weight: 600; color: var(--ds-text-subtle); }
+.review td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.review-scroll { overflow-x: auto; margin-bottom: 24px; }
+
 /* ── QA 코멘트 ─────────────────────────── */
 .note { padding: 10px 0; border-bottom: 1px solid var(--ds-border); }
 .note:first-of-type { padding-top: 0; }
@@ -853,6 +862,7 @@ details.guide .body {
     <span class="nav-proj">제보 접수 (ASH)</span>
   </div>
   <button type="button" class="btn btn-primary" id="newBtn">만들기</button>
+  <button type="button" class="btn" id="reviewBtn">분류 현황</button>
   <div class="nav-right" id="repo"></div>
 </header>
 
@@ -903,7 +913,7 @@ const ROUTE_META = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all", picked: [], sending: 0, notes: {}, fix: null };  // fix: 고치는 중인 분류  // notes: 쓰다 만 코멘트
+const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all", picked: [], sending: 0, notes: {}, fix: null, page: "" };  // fix: 고치는 중인 분류  // notes: 쓰다 만 코멘트
 const MB = 1024 * 1024, MAX_FILES = 5, MAX_SIZE = { image: 10 * MB, video: 200 * MB };  // uploads.py와 같은 값
 
 // 텍스트 노드로만 삽입해 제보 원문 내 HTML 실행을 차단한다.
@@ -1063,14 +1073,14 @@ function drawList() {
     const st = listStatus(r);
     items.push(el("button", {
       type: "button",
-      className: "list-item" + (r.no === S.cur ? " on" : ""),
-      onclick: () => { S.cur = r.no; draw(); },
+      className: "list-item" + (r.no === S.cur && !S.page ? " on" : ""),
+      onclick: () => { S.cur = r.no; S.page = ""; draw(); },
     },
       el("div", { className: "li-summary" }, r.text),
       el("div", { className: "li-foot" },
         typeIcon(r.route),
         el("span", { className: "issue-key" }, `ASH-${r.no}`),
-        r.original ? el("span", { className: "f-size" }, "QA 수정") : null,
+        r.review ? el("span", { className: "f-size" }, r.original ? "QA 수정" : "QA 확인") : null,
         r.files.length ? el("span", { className: "f-size" }, `첨부 ${r.files.length}`) : null,
         r.comments.length ? el("span", { className: "f-size" }, `코멘트 ${r.comments.length}`) : null,
         el("span", { className: `lozenge ${st.cls}` }, st.text))));
@@ -1189,25 +1199,29 @@ function fixBox(r) {
       if (id === "OTHER") f.picks.clear(); else f.picks.delete("OTHER");
       f.picks.add(id);
     }
+    if (f.picks.size !== 2) f.unsure = false;
     drawMain();
   };
   const names = CHOICES.filter(([id]) => f.picks.has(id)).map(([, name]) => name === "버그 아님" ? "그 밖" : name).sort().join();
-  const now = r.alt ? "" : [r.route, r.sub].filter(Boolean).sort().join();
+  const now = [r.route, r.sub, r.alt].filter(Boolean).sort().join();
+  const same = names === now && Boolean(f.unsure) === Boolean(r.alt) && !(r.handoff && !r.alt && names !== "그 밖");
   const full = f.picks.size >= 2;
   return el("div", { className: "fix-box" },
     ...CHOICES.map(([id, name]) => el("label", {},
       el("input", { type: "checkbox", checked: f.picks.has(id), disabled: f.busy || (full && !f.picks.has(id) && id !== "OTHER"), onchange: () => toggle(id) }), name)),
-    el("p", {}, "두 개까지 고를 수 있습니다. 고른 범주에 맞춰 AI가 이슈를 다시 씁니다."),
+    el("label", {}, el("input", { type: "checkbox", checked: Boolean(f.unsure), disabled: f.busy || f.picks.size !== 2, onchange: () => { f.unsure = !f.unsure; drawMain(); } }),
+      "둘 중 하나로 정할 수 없음"),
+    el("p", {}, f.unsure ? "이슈를 만들지 않고 담당자에게 넘깁니다." : "두 개까지 고를 수 있습니다. 고른 범주에 맞춰 AI가 이슈를 다시 씁니다."),
     el("div", { className: "fix-foot" },
       el("button", {
-        type: "button", className: "btn btn-primary", disabled: f.busy || !names || (names === now && !(r.handoff && names !== "그 밖")),
-        onclick: () => sendFix(r, "POST", { routes: [...f.picks] }),
+        type: "button", className: "btn btn-primary", disabled: f.busy || !names || same,
+        onclick: () => sendFix(r, "POST", { routes: [...f.picks], unsure: Boolean(f.unsure) }),
       }, f.busy ? "다시 쓰는 중..." : "이대로 고치기"),
       el("button", { type: "button", className: "btn", disabled: f.busy, onclick: () => { S.fix = null; drawMain(); } }, "취소")));
 }
 
 async function sendFix(r, method, data) {
-  S.fix = { no: r.no, picks: S.fix?.picks || new Set(), busy: true };
+  S.fix = { picks: new Set(), ...S.fix, no: r.no, busy: true };
   showErr(""); drawMain();
   try { put(await req(method, `/api/reports/${r.no}/route`, data)); S.fix = null; }
   catch (e) { S.fix = method === "POST" ? { ...S.fix, busy: false } : null; showErr(e.message); }
@@ -1295,7 +1309,30 @@ function githubSection(r) {
     panel);
 }
 
+async function drawReview() {
+  const rows = await req("GET", "/api/review").catch(e => { showErr(e.message); return null; });
+  if (S.page !== "review" || !rows) return;
+  const table = (heads, body) => el("div", { className: "review-scroll" }, el("table", {},
+    el("tr", {}, ...heads.map(h => el("th", {}, h))),
+    ...body.map(cells => el("tr", {}, ...cells.map(c => el("td", { className: typeof c === "number" ? "num" : "" }, String(c)))))));
+  const pairs = rows.flatMap(r => r.pairs.map(p => [ROUTERS[r.router] || r.router, p.ai, p.qa, p.count]));
+  const usable = rows.reduce((n, r) => n + r.right + r.fixed, 0);
+  $("main").replaceChildren(el("div", { className: "review" },
+    el("h1", { className: "issue-h1" }, "분류 현황"),
+    el("p", {}, "QA가 확인하거나 고친 제보로 AI의 분류가 얼마나 맞았는지 셉니다. 확인하지 않은 제보는 셈에 넣지 않습니다."),
+    rows.length ? table(["분류 방식", "맞은 비율", "맞음", "고침", "넘긴 뒤 QA가 정함", "확인 안 함"], rows.map(r => {
+      const n = r.right + r.fixed;
+      return [ROUTERS[r.router] || r.router, n ? `${Math.round(r.right / n * 100)}% (${n}건 중 ${r.right}건)` : "-", r.right, r.fixed, r.decided, r.waiting];
+    })) : el("p", {}, "접수된 제보가 없습니다."),
+    el("h2", { className: "sec-title" }, "고친 내용"),
+    pairs.length ? table(["분류 방식", "AI의 분류", "QA가 고친 분류", "건수"], pairs) : el("p", {}, "고친 제보가 없습니다."),
+    el("h2", { className: "sec-title" }, "평가셋으로 내보내기"),
+    el("p", {}, `맞은 제보와 고친 제보 ${usable}건을 평가셋과 같은 형식의 CSV로 저장합니다. 제보 원문이 들어 있으니 공개할 때 주의하세요. 넘긴 뒤 QA가 정한 제보는 글만으로 정답을 알 수 없어 뺍니다.`),
+    el("button", { type: "button", className: "btn btn-primary", disabled: !usable, onclick: () => { location.href = "/api/review.csv"; } }, "CSV 내려받기")));
+}
+
 function drawMain() {
+  if (S.page === "review") return drawReview();
   const r = S.reports.find(x => x.no === S.cur);
   if (!r) {
     return $("main").replaceChildren(
@@ -1413,6 +1450,14 @@ function drawMain() {
       el("div", { className: "details-body" },
         field("분류 범주", ...routeField(r),
           r.original ? el("span", { className: "lozenge" }, "QA가 고침") : null,
+          r.review === "right" ? el("span", { className: "lozenge loz-green" }, "QA가 확인함") : null,
+          r.can_confirm && !fixing ? el("button", {
+            type: "button", className: "btn-link", disabled: busy,
+            onclick: async () => {
+              try { put(await req(r.review ? "DELETE" : "POST", `/api/reports/${r.no}/confirm`)); showErr(""); draw(); }
+              catch (e) { showErr(e.message); }
+            },
+          }, r.review ? "확인 취소" : r.handoff ? "넘긴 게 맞음" : "분류 맞음") : null,
           !r.registered.length && !fixing ? el("button", {
             type: "button", className: "btn-link", disabled: busy,
             onclick: () => { S.fix = { no: r.no, picks: new Set(r.alt ? [] : CHOICES.filter(([, n]) => [r.route, r.sub].includes(n)).map(([id]) => id)) }; drawMain(); },
@@ -1453,6 +1498,7 @@ async function req(method, url, data) {
 }
 const post = (url, data) => req("POST", url, data ?? {});
 
+$("reviewBtn").onclick = () => { S.page = "review"; draw(); };
 $("newBtn").onclick = () => { $("text").focus(); };
 
 $("form").onsubmit = async ev => {
@@ -1462,7 +1508,7 @@ $("form").onsubmit = async ev => {
   S.waiting = text; $("go").disabled = $("pick").disabled = true; showErr(""); drawPicked(); drawList();
   try {
     const r = await post("/api/reports", { text, router: $("router").value });
-    put(r); S.cur = r.no; $("text").value = "";
+    put(r); S.cur = r.no; S.page = ""; $("text").value = "";
     const files = S.picked; S.picked = [];
     const failed = await sendFiles(r.no, files);
     if (failed.length) showErr(`제보는 접수했지만 올리지 못한 파일이 있습니다. 오른쪽 '첨부'에서 다시 올리세요.\n${failed.join("\n")}`);

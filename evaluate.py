@@ -63,7 +63,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("routers", nargs="+", choices=list(ROUTERS))
     ap.add_argument("--split", default="dev", choices=["dev", "holdout"])
-    ap.add_argument("--set", default="evalset", choices=["evalset", "evalset_sub"])
+    ap.add_argument("--set", default="evalset", choices=["evalset", "evalset_sub", "evalset_real"],
+                    help="evalset_real은 접수 화면의 분류 현황에서 내려받아 data 폴더에 둔 파일")
     ap.add_argument("--note", default="")
     a = ap.parse_args()
     rows = load(a.split, a.set)

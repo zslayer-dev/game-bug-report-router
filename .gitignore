@@ -4,3 +4,4 @@ __pycache__/
 REPORT_메모.md
 data/reports.db
 data/uploads/
+data/evalset_real.csv
