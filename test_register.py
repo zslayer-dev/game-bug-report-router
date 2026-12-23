@@ -65,6 +65,32 @@ def test_resume_after_any_failure():
         assert "#2" in g.issues[1]["body"] and "#1" in g.issues[2]["body"], k
 
 
+def test_saved_after_every_step():
+    done, saved = [], []
+    register(TWO, "a/b", done, FakeGitHub(), save=lambda: saved.append((len(done), done[0]["linked"])))
+    assert saved == [(1, False), (2, False), (2, True)]
+
+
+def test_other_repo_is_refused():
+    g, done = FakeGitHub(fail_at=6), []  # 둘째 이슈를 만들다 실패
+    try:
+        register(TWO, "a/first", done, g)
+    except RegisterError:
+        pass
+    assert len(done) == 1
+    old = [{**done[0], "url": "https://github.com/a/first/issues/1"}]
+    del old[0]["repo"]  # 저장소를 적기 전의 기록
+    for d in (done, old):
+        other = FakeGitHub()
+        try:
+            register(TWO, "a/second", d, other)
+            raise AssertionError("다른 저장소에 이어서 등록함")
+        except RegisterError as e:
+            assert "a/first" in str(e) and not other.calls
+    register(TWO, "A/First", done, g)  # GitHub 저장소 이름은 대소문자를 구분하지 않는다
+    assert finished(TWO, done) and len(g.issues) == 2
+
+
 def test_handoff():
     assert drafts(HAND)[0]["labels"] == ["담당자 확인", "크래시", "성능"]
     assert drafts(OTHER)[0]["labels"] == ["담당자 확인"]

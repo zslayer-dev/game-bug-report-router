@@ -159,12 +159,10 @@ def send(no: int):
         if r is None:
             raise HTTPException(404, "없는 접수 번호입니다")
         try:
-            register(r["out"], REPO, r["done"])
-        except (RegisterError, OSError, subprocess.TimeoutExpired) as e:
+            # 이슈를 하나 만들 때마다 저장해, 도중에 서버가 꺼져도 중복 등록하지 않는다
+            register(r["out"], REPO, r["done"], save=lambda: _save_done(no, r["done"]))
+        except (RegisterError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as e:
             raise HTTPException(502, f"등록하지 못했습니다: {e}") from e
-        finally:
-            # 중간에 실패해도 이미 만든 이슈 기록은 남겨 중복 등록을 막는다
-            _save_done(no, r["done"])
     return view(r)
 
 

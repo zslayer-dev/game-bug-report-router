@@ -8,7 +8,7 @@
 <style>
 :root {
   color-scheme: light;
-  /* Atlassian Design System (Jira Cloud) tokens */
+  /* 색 */
   --ds-surface: #ffffff;
   --ds-surface-sunken: #f7f8f9;
   --ds-surface-hovered: #f1f2f4;
@@ -60,7 +60,7 @@ a { color: var(--ds-blue); text-decoration: none; }
 a:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--ds-border-focused); outline-offset: 1px; }
 
-/* ── Top Navigation (Jira Cloud 48px) ───────────────────── */
+/* ── Top Navigation ───────────────────── */
 .topnav {
   height: 48px;
   display: flex;
@@ -381,7 +381,7 @@ a:hover { text-decoration: underline; }
   text-align: center;
 }
 
-/* ── Jira Lozenge & Type Icons ──────────────────────────── */
+/* ── Lozenge & Type Icons ──────────────────────────── */
 .lozenge {
   display: inline-flex;
   align-items: center;
@@ -410,7 +410,7 @@ a:hover { text-decoration: underline; }
   flex-shrink: 0;
 }
 
-/* ── Right Detail View (Jira 2-Column Issue View) ───────── */
+/* ── Right Detail View ───────── */
 main {
   overflow-y: auto;
   min-width: 0;
@@ -486,7 +486,7 @@ main {
   color: var(--ds-text);
 }
 
-/* Jira Warning Section Message */
+/* Warning Section Message */
 .sec-msg {
   display: flex;
   gap: 12px;
@@ -676,7 +676,7 @@ details.guide .body {
   color: var(--ds-text-subtlest);
 }
 
-/* ── Right Details Sidebar (Jira Details Accordion) ─────── */
+/* ── Right Details Sidebar ─────── */
 .issue-aside {
   padding: 20px 20px 36px 0;
   min-width: 0;
@@ -854,7 +854,7 @@ function svgEl(tag, attrs = {}, ...kids) {
   return e;
 }
 
-// Jira 16x16 이슈 유형 아이콘
+// 이슈 유형 아이콘
 function typeIcon(routeName) {
   const m = ROUTE_META[routeName] || ROUTE_META["그 밖"];
   const inner = m.kind === "bug"
@@ -871,7 +871,7 @@ function typeIcon(routeName) {
     svgEl("svg", { width: 16, height: 16, viewBox: "0 0 16 16" }, inner));
 }
 
-// Jira 우선순위/심각도 아이콘
+// 우선순위/심각도 아이콘
 function prioIcon(sev) {
   if (sev === "S1") {
     return svgEl("svg", { width: 14, height: 14, viewBox: "0 0 16 16", fill: "none" },
@@ -1122,7 +1122,7 @@ function drawMain() {
     childrenSec,
     githubSection(r));
 
-  // Right Details Sidebar (Jira Details)
+  // Right Details Sidebar
   const stCls = r.finished ? "st-done" : r.handoff ? "st-handoff" : "st-handle";
   const stTxt = r.finished ? "GitHub 등록됨" : r.handoff ? "담당자 확인" : "이슈 생성됨";
 
@@ -1143,6 +1143,9 @@ function drawMain() {
     className: "btn-subtle",
     style: "margin-left:auto",
     onclick: async () => {
+      const kept = r.registered.length
+        ? `\nGitHub 이슈 ${r.registered.map(d => "#" + d.number).join(", ")}은 지워지지 않고, 여기의 연결 기록만 사라집니다.` : "";
+      if (!confirm(`ASH-${r.no}을(를) 삭제할까요? 되돌릴 수 없습니다.${kept}`)) return;
       try {
         await req("DELETE", `/api/reports/${r.no}`);
         S.reports = S.reports.filter(x => x.no !== r.no);
@@ -1202,6 +1205,7 @@ $("form").onsubmit = async ev => {
   try {
     const r = await post("/api/reports", { text, router: $("router").value });
     put(r); S.cur = r.no; $("text").value = "";
+    if (!filteredReports().includes(r)) S.filter = "all";  // 방금 접수한 제보가 목록에서 숨지 않게
   } catch (e) {
     $("err").textContent = e.message; $("err").hidden = false;
   }

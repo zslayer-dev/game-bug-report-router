@@ -54,10 +54,27 @@ def drafts(out: dict) -> list[dict]:
              "body": _safe(i["body"]) + origin} for i in out["issues"]]
 
 
-def register(out: dict, repo: str, done: list[dict], api: Callable = gh_api) -> None:
-    """done에 등록한 이슈를 하나씩 더한다. 중간에 실패해도 done을 다시 넘기면 남은 것만 등록한다."""
+def _repo_of(record: dict) -> str:
+    """이슈를 등록한 저장소. 저장소를 적기 전의 기록은 주소에서 알아낸다."""
+    m = re.match(r"https://github\.com/([^/]+/[^/]+)/issues/", record["url"])
+    return record.get("repo") or (m[1] if m else "")
+
+
+def register(out: dict, repo: str, done: list[dict], api: Callable = gh_api,
+             save: Callable[[], None] = lambda: None) -> None:
+    """done에 등록한 이슈를 하나씩 더한다. 중간에 실패해도 done을 다시 넘기면 남은 것만 등록한다.
+
+    save는 done이 바뀔 때마다 부른다. 도중에 서버가 꺼져도 이미 만든 이슈를 잊지 않게 한다.
+    """
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise RegisterError("저장소는 '소유자/이름' 형식이어야 합니다")
+    if finished(out, done):
+        return
+    for d in done:
+        # 이슈 번호는 저장소마다 따로 매겨진다. 섞이면 다른 이슈의 본문을 덮어쓴다
+        if _repo_of(d).lower() != repo.lower():
+            raise RegisterError(f"이 제보는 {_repo_of(d) or '다른 저장소'}에 등록하던 중입니다. "
+                                "GITHUB_REPO를 그 저장소로 되돌린 뒤 이어서 등록하세요")
     items = drafts(out)
     for item in items[len(done):]:
         for label in item["labels"]:
@@ -68,12 +85,15 @@ def register(out: dict, repo: str, done: list[dict], api: Callable = gh_api) -> 
                     raise
         body = item["body"] + (f"\n\n**연관 이슈:** #{done[0]['number']}" if done else "")
         r = api("POST", f"repos/{repo}/issues", {"title": item["title"], "body": body, "labels": item["labels"]})
-        done.append({"number": r["number"], "url": r["html_url"], "title": item["title"], "linked": bool(done)})
+        done.append({"number": r["number"], "url": r["html_url"], "title": item["title"],
+                     "linked": bool(done), "repo": repo})
+        save()
     # 첫 이슈는 둘째 이슈의 번호를 나중에 알 수 있으므로 마지막에 고쳐 연결한다
     if len(items) == 2 and not done[0]["linked"]:
         api("PATCH", f"repos/{repo}/issues/{done[0]['number']}",
             {"body": items[0]["body"] + f"\n\n**연관 이슈:** #{done[1]['number']}"})
         done[0]["linked"] = True
+        save()
 
 
 def finished(out: dict, done: list[dict]) -> bool:

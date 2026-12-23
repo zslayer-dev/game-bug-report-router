@@ -21,15 +21,15 @@ class Verdict(BaseModel):
     present: bool = Field(description="결과에 이 내용이 실제로 있으면 true")
 
 
-def judge(text: str, result: str, item: str) -> Verdict:
-    v = client().responses.parse(
+def judge(text: str, result: str, item: str) -> Verdict | None:
+    """채점 모델이 답을 거절하면 None."""
+    return client().responses.parse(
         model=JUDGE_MODEL,
         input=[{"role": "system", "content": "버그 접수 보고서에 '확인할 내용'이 실제로 들어 있는지만 판정한다. "
                 "표현이 달라도 뜻이 같으면 있는 것이다. 비슷하지만 다른 요청이거나 일부만 있으면 없는 것이다. "
                 "좋은 내용인지는 따지지 않는다. 제보에 적힌 사실을 정리해 옮긴 것은 '다시 물음'이 아니다."},
                {"role": "user", "content": f"[제보]\n{text}\n\n[보고서]\n{result}\n\n[확인할 내용]\n{item}"}],
         text_format=Verdict).output_parsed
-    return v or Verdict(evidence="채점 모델이 답하지 않음", present=False)
 
 
 def grade(row: dict, result: str) -> list[dict]:
@@ -38,7 +38,9 @@ def grade(row: dict, result: str) -> list[dict]:
     out = []
     for item, want in items:
         v = judge(row["text"], result, item)
-        out.append({"item": item, "want": want, "ok": v.present == want, "evidence": v.evidence})
+        # 판정을 받지 못한 조건은 어느 쪽이든 통과로 세지 않는다
+        out.append({"item": item, "want": want, "answered": v is not None, "ok": v is not None and v.present == want,
+                    "evidence": v.evidence if v else "채점 모델이 답하지 않음"})
     return out
 
 
@@ -90,15 +92,18 @@ def check(rows: list[dict]):
                     f"\n\n[넣으면 안 되는 내용]\n{row['must_not']}"}],
             text_format=Pair).output_parsed
         if p is None:
-            p = Pair(good="", bad="")
+            return row, None, [], []
         return row, p, grade(row, p.good), grade(row, p.bad)
     with ThreadPoolExecutor(8) as pool:
         res = list(pool.map(one, rows))
+    skipped = [r["id"] for r, p, _, _ in res if p is None]
+    if skipped:
+        print(f"시험 답안을 만들지 못해 뺀 제보: {', '.join(skipped)}")
     good = [(r["id"], c, p.good) for r, p, g, _ in res for c in g]
     bad = [(r["id"], c, p.bad) for r, p, _, b in res for c in b]
     print(f"모범 답안에서 통과한 조건 {sum(c['ok'] for _, c, _ in good)}/{len(good)}")
-    print(f"틀린 답안에서 떨어뜨린 조건 {sum(not c['ok'] for _, c, _ in bad)}/{len(bad)}")
-    for i, c, t in [x for x in good if not x[1]["ok"]] + [x for x in bad if x[1]["ok"]]:
+    print(f"틀린 답안에서 떨어뜨린 조건 {sum(c['answered'] and not c['ok'] for _, c, _ in bad)}/{len(bad)}")
+    for i, c, t in [x for x in good if not x[1]["ok"]] + [x for x in bad if x[1]["ok"] or not x[1]["answered"]]:
         print(f"- {i} {'빠짐없어야' if c['want'] else '없어야'}: {c['item']} | 근거: {c['evidence']}\n  답안: {t[:400]}")
 
 
