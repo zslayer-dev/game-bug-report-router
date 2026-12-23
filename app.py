@@ -6,22 +6,29 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 from threading import Lock
+from urllib.parse import unquote
+from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
+from starlette.requests import ClientDisconnect
 
 from agent import HERE, LABELS, ROUTERS, THRESHOLDS, build
 from register import RegisterError, drafts, finished, register
+from uploads import EXT, HEAD, MAX_FILES, UploadError, check_size, clean_name, kind_of
 
 PORT = int(os.environ.get("PORT", "8531"))
 REPO = os.environ.get("GITHUB_REPO", "")
 DB_PATH = Path(os.environ.get("REPORTS_DB", str(HERE / "data" / "reports.db")))
+UPLOADS = DB_PATH.parent / "uploads"
 
 app = FastAPI()
 locks: dict[int, Lock] = {}
 db_lock = Lock()
+uploading: set[str] = set()  # 지금 받고 있는 파일. 청소할 때 건너뛴다
 
 
 @contextmanager
@@ -46,6 +53,16 @@ def init_db() -> None:
                 done_json TEXT NOT NULL
             )
         """)
+        # report_no가 비어 있으면 받는 중이거나 지워야 할 파일이다
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS files (
+                id TEXT PRIMARY KEY,
+                report_no INTEGER,
+                name TEXT NOT NULL,
+                mime TEXT NOT NULL,
+                size INTEGER NOT NULL
+            )
+        """)
 
 
 def _row_to_record(row: sqlite3.Row) -> dict:
@@ -54,19 +71,28 @@ def _row_to_record(row: sqlite3.Row) -> dict:
         "router": row["router"],
         "out": json.loads(row["out_json"]),
         "done": json.loads(row["done_json"]),
+        "files": [],
     }
+
+
+FILES_SQL = "SELECT id, report_no, name, mime, size FROM files WHERE report_no {} ORDER BY rowid"
 
 
 def _load_one(no: int) -> dict | None:
     with db_lock, _conn() as con:
         row = con.execute("SELECT no, router, out_json, done_json FROM reports WHERE no = ?", (no,)).fetchone()
-    return _row_to_record(row) if row else None
+        files = con.execute(FILES_SQL.format("= ?"), (no,)).fetchall()
+    return {**_row_to_record(row), "files": [dict(f) for f in files]} if row else None
 
 
 def _load_all() -> list[dict]:
     with db_lock, _conn() as con:
         rows = con.execute("SELECT no, router, out_json, done_json FROM reports ORDER BY no ASC").fetchall()
-    return [_row_to_record(r) for r in rows]
+        files = con.execute(FILES_SQL.format("IS NOT NULL")).fetchall()
+    found = {r["no"]: _row_to_record(r) for r in rows}
+    for f in files:
+        found[f["report_no"]]["files"].append(dict(f))
+    return list(found.values())
 
 
 def _insert(router: str, out: dict) -> dict:
@@ -76,7 +102,7 @@ def _insert(router: str, out: dict) -> dict:
             (router, json.dumps(out, ensure_ascii=False), "[]"),
         )
         no = int(cur.lastrowid)
-    return {"no": no, "router": router, "out": out, "done": []}
+    return {"no": no, "router": router, "out": out, "done": [], "files": []}
 
 
 def _save_done(no: int, done: list[dict]) -> None:
@@ -88,8 +114,40 @@ def _delete(no: int) -> bool:
     with db_lock, _conn() as con:
         cur = con.execute("DELETE FROM reports WHERE no = ?", (no,))
         deleted = cur.rowcount > 0
+        con.execute("UPDATE files SET report_no = NULL WHERE report_no = ?", (no,))
     locks.pop(no, None)
+    _sweep()
     return deleted
+
+
+def _path(f) -> Path:
+    return UPLOADS / f"{f['id']}.{EXT[f['mime']]}"
+
+
+def _sweep() -> None:
+    """어느 제보에도 속하지 않는 파일을 지운다. 화면에서 재생 중이면 Windows가 막으므로 다음 기회에 다시 지운다."""
+    with db_lock, _conn() as con:
+        for f in con.execute(FILES_SQL.format("IS NULL")).fetchall():
+            if f["id"] in uploading:
+                continue
+            try:
+                _path(f).unlink(missing_ok=True)
+            except OSError:
+                continue
+            con.execute("DELETE FROM files WHERE id = ?", (f["id"],))
+
+
+def _attach(no: int, fid: str, size: int) -> dict:
+    """다 받은 파일을 제보에 붙인다. 이때 개수를 세므로 동시에 올려도 제한을 넘지 않는다."""
+    with _lock_for(no):
+        r = _load_one(no)
+        if r is None:
+            raise HTTPException(404, "없는 접수 번호입니다")
+        if len(r["files"]) >= MAX_FILES:
+            raise HTTPException(409, f"파일은 {MAX_FILES}개까지 첨부할 수 있습니다")
+        with db_lock, _conn() as con:
+            con.execute("UPDATE files SET report_no = ?, size = ? WHERE id = ?", (no, size, fid))
+        return _load_one(no)
 
 
 def _lock_for(no: int) -> Lock:
@@ -98,6 +156,7 @@ def _lock_for(no: int) -> Lock:
 
 
 init_db()
+_sweep()
 
 
 @app.middleware("http")
@@ -124,6 +183,7 @@ def view(r: dict) -> dict:
         "handoff": out["handoff_reason"] if out["action"] == "HANDOFF" else "",
         "issues": [{**i, "route": LABELS[i["route"]]} for i in out["issues"]],
         "drafts": [{"title": d["title"], "labels": d["labels"]} for d in drafts(out)],
+        "files": [{k: f[k] for k in ("id", "name", "mime", "size")} for f in r["files"]],
         "registered": r["done"], "finished": finished(out, r["done"]),
     }
 
@@ -160,7 +220,7 @@ def send(no: int):
             raise HTTPException(404, "없는 접수 번호입니다")
         try:
             # 이슈를 하나 만들 때마다 저장해, 도중에 서버가 꺼져도 중복 등록하지 않는다
-            register(r["out"], REPO, r["done"], save=lambda: _save_done(no, r["done"]))
+            register({**r["out"], "files": r["files"]}, REPO, r["done"], save=lambda: _save_done(no, r["done"]))
         except (RegisterError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as e:
             raise HTTPException(502, f"등록하지 못했습니다: {e}") from e
     return view(r)
@@ -172,6 +232,76 @@ def remove(no: int):
         if not _delete(no):
             raise HTTPException(404, "없는 접수 번호입니다")
     return {"deleted": no}
+
+
+@app.post("/api/reports/{no}/files")
+async def upload(no: int, request: Request):
+    """파일 하나를 요청 본문 그대로 받는다. 동영상이 커도 메모리에 다 올리지 않고 받는 대로 디스크에 쓴다."""
+    r = await run_in_threadpool(_load_one, no)
+    if r is None:
+        raise HTTPException(404, "없는 접수 번호입니다")
+    if len(r["files"]) >= MAX_FILES:
+        raise HTTPException(409, f"파일은 {MAX_FILES}개까지 첨부할 수 있습니다")
+    fid, name = uuid4().hex, clean_name(unquote(request.headers.get("x-name", "")))
+    head, size, out, mime = b"", 0, None, ""
+
+    def start() -> None:
+        # 파일보다 기록을 먼저 남겨, 도중에 서버가 꺼져도 다음에 켤 때 찾아 지운다
+        with db_lock, _conn() as con:
+            con.execute("INSERT INTO files VALUES (?, NULL, ?, ?, 0)", (fid, name, mime))
+        UPLOADS.mkdir(parents=True, exist_ok=True)
+
+    uploading.add(fid)
+    try:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if out is None:
+                head += chunk
+                if len(head) < HEAD:
+                    continue
+                mime, chunk = kind_of(head), head
+                await run_in_threadpool(start)
+                out = _path({"id": fid, "mime": mime}).open("wb")
+            check_size(mime, size)
+            await run_in_threadpool(out.write, chunk)
+        if out is None:
+            raise UploadError("파일이 비어 있거나 너무 작습니다")
+        out.close()
+        return view(await run_in_threadpool(_attach, no, fid, size))
+    except UploadError as e:
+        raise HTTPException(422, str(e)) from e
+    except ClientDisconnect as e:
+        raise HTTPException(400, "올리는 도중에 연결이 끊겼습니다") from e
+    finally:
+        if out is not None:
+            out.close()
+        uploading.discard(fid)
+        await run_in_threadpool(_sweep)
+
+
+@app.get("/api/files/{fid}")
+def file(fid: str):
+    with db_lock, _conn() as con:
+        f = con.execute("SELECT id, mime FROM files WHERE id = ? AND report_no IS NOT NULL", (fid,)).fetchone()
+    if f is None or not _path(f).exists():
+        raise HTTPException(404, "없는 파일입니다")
+    # 다른 웹사이트가 이 파일을 자기 화면에 끼워 넣지 못하게 한다
+    return FileResponse(_path(f), media_type=f["mime"], headers={
+        "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "no-store"})
+
+
+@app.delete("/api/files/{fid}")
+def remove_file(fid: str):
+    with db_lock, _conn() as con:
+        f = con.execute("SELECT report_no FROM files WHERE id = ? AND report_no IS NOT NULL", (fid,)).fetchone()
+        if f is None:
+            raise HTTPException(404, "없는 파일입니다")
+        con.execute("UPDATE files SET report_no = NULL WHERE id = ?", (fid,))
+    _sweep()
+    r = _load_one(f["report_no"])
+    if r is None:
+        raise HTTPException(404, "없는 접수 번호입니다")
+    return view(r)
 
 
 if __name__ == "__main__":

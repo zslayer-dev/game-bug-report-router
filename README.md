@@ -45,6 +45,7 @@ flowchart LR
 - **코드와 LLM의 역할 분리:** 증상 탐지는 LLM이, 주/부 증상 우선순위 정렬(`CRASH > GAMEPLAY > PERFORMANCE > PRESENTATION`)과 이슈 개수 검증은 코드가 담당합니다.
 - **안전한 외부 연동 및 영구 저장:**
   - `SQLite`로 접수 이력과 등록 진행 상태를 영구 저장합니다.
+  - 스크린샷과 동영상을 첨부해 화면에서 바로 봅니다. 파일은 내용으로 형식을 검사해 이 PC에만 저장하고, AI나 GitHub에는 보내지 않습니다([test_uploads.py](test_uploads.py)).
   - GitHub 등록은 **사람 승인 후** 실행되며, 중간 실패 시 이미 만든 이슈를 중복 생성하지 않고 남은 단계만 이어서 완료합니다. 이슈를 만들 때마다 기록을 저장하고, 다른 저장소로는 이어서 등록하지 못하게 막습니다([test_register.py](test_register.py)로 전 단계 실패 주입 검증).
   - 제보 원문의 `@멘션`·`#번호`를 무력화하고, 로컬호스트·커스텀 헤더 검증으로 외부 사이트의 무단 요청을 차단합니다.
 
@@ -58,6 +59,7 @@ python evaluate.py rule llm decision         # 라우터 평가 (조정용)
 python evaluate_results.py                   # 범주별 처리 결과 채점 (조정용)
 python evaluate_results.py --check           # 채점기 타당성 점검
 python test_register.py                      # GitHub 등록 멱등성·실패 복구 테스트
+python test_uploads.py                       # 첨부 파일 테스트
 ```
 
 GitHub 이슈 등록은 선택 기능입니다. `gh auth login` 후 환경 변수 `GITHUB_REPO=소유자/저장소`를 설정하면 활성화됩니다.
@@ -71,6 +73,8 @@ GitHub 이슈 등록은 선택 기능입니다. `gh auth login` 후 환경 변�
 ├── web/index.html        # QA 이슈 트래커 웹 화면 (필터·상세·가이드 확인·등록)
 ├── register.py           # GitHub Issues 멱등 등록 및 멘션 무력화
 ├── test_register.py      # 등록 모듈 전 단계 실패 주입 테스트
+├── uploads.py            # 첨부 파일 형식·크기 규칙
+├── test_uploads.py       # 첨부 저장·보기·삭제 테스트
 ├── evaluate.py           # 라우터 분류 및 처리/넘김 평가
 ├── evaluate_results.py   # 범주별 처리 결과 채점 및 채점기 검증
 ├── DESIGN.md             # 범주 설계 및 분류·우선순위 규칙 (프롬프트 단일 원본)

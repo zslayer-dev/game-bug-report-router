@@ -275,6 +275,7 @@ a:hover { text-decoration: underline; }
   color: var(--ds-red-text);
   font-size: 12.5px;
   font-weight: 500;
+  white-space: pre-line;
 }
 
 .list-bar {
@@ -485,6 +486,36 @@ main {
   line-height: 1.6;
   color: var(--ds-text);
 }
+
+/* ── 첨부 파일 ─────────────────────────── */
+.drop-on { outline: 2px dashed var(--ds-blue); outline-offset: -4px; }
+.picked { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.picked:empty { display: none; }
+.picked-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 8px;
+  border: 1px solid var(--ds-border);
+  border-radius: 3px;
+  background: var(--ds-surface);
+  font-size: 12.5px;
+}
+.f-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-size { color: var(--ds-text-subtlest); font-size: 12px; white-space: nowrap; }
+.file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.file-card { border: 1px solid var(--ds-border); border-radius: 3px; overflow: hidden; min-width: 0; }
+.file-card a { display: block; }
+.file-card img, .file-card video {
+  display: block;
+  width: 100%;
+  height: 132px;
+  object-fit: contain;
+  background: #1d2125;
+}
+.file-foot { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; font-size: 12.5px; }
+.file-empty { margin: 0; font-size: 13px; color: var(--ds-text-subtlest); }
+.sec-title .btn { margin-left: auto; height: 28px; }
 
 /* Warning Section Message */
 .sec-msg {
@@ -801,7 +832,9 @@ details.guide .body {
         <span class="kbd">Ctrl+Enter</span>
       </div>
       <textarea id="text" maxlength="4000" required placeholder="플레이어가 보낸 버그 제보를 입력하세요"></textarea>
+      <div class="picked" id="picked"></div>
       <div class="intake-row">
+        <button type="button" class="btn" id="pick" title="PNG, JPG, WebP, MP4, WebM. 끌어다 놓거나 붙여넣어도 됩니다">파일 첨부</button>
         <select id="router" aria-label="분류 방식">
           <option value="llm">LLM</option>
           <option value="decision">Decisions API</option>
@@ -818,6 +851,8 @@ details.guide .body {
 
   <main id="main" aria-live="polite"></main>
 </div>
+
+<input type="file" id="fileInput" multiple accept="image/png,image/jpeg,image/webp,video/mp4,video/webm" hidden>
 
 <script>
 const SAMPLES = {
@@ -836,7 +871,8 @@ const ROUTE_META = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all" };
+const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all", picked: [], sending: 0 };
+const MB = 1024 * 1024, MAX_FILES = 5, MAX_SIZE = { image: 10 * MB, video: 200 * MB };  // uploads.py와 같은 값
 
 // 텍스트 노드로만 삽입해 제보 원문 내 HTML 실행을 차단한다.
 function el(tag, props = {}, ...kids) {
@@ -1002,6 +1038,7 @@ function drawList() {
       el("div", { className: "li-foot" },
         typeIcon(r.route),
         el("span", { className: "issue-key" }, `ASH-${r.no}`),
+        r.files.length ? el("span", { className: "f-size" }, `첨부 ${r.files.length}`) : null,
         el("span", { className: `lozenge ${st.cls}` }, st.text))));
   }
 
@@ -1009,6 +1046,103 @@ function drawList() {
     items.push(el("div", { className: "list-empty" }, S.reports.length ? "해당 상태의 제보가 없습니다." : "접수된 제보가 없습니다."));
   }
   $("list").replaceChildren(...items);
+}
+
+const sizeText = n => n < MB ? `${Math.max(1, Math.round(n / 1024))}KB` : `${(n / MB).toFixed(1)}MB`;
+
+// 올리기 전에 알 수 있는 문제를 먼저 알려 준다. 파일 내용 검사는 서버가 한다.
+function checkFiles(files, had) {
+  const ok = [], bad = [];
+  for (const f of files) {
+    const kind = f.type.split("/")[0];
+    if (!$("fileInput").accept.split(",").includes(f.type)) bad.push(`${f.name}: PNG, JPG, WebP, MP4, WebM만 첨부할 수 있습니다.`);
+    else if (f.size > MAX_SIZE[kind]) bad.push(`${f.name}: ${MAX_SIZE[kind] / MB}MB를 넘습니다.`);
+    else if (had + ok.length >= MAX_FILES) bad.push(`${f.name}: 파일은 ${MAX_FILES}개까지 첨부할 수 있습니다.`);
+    else ok.push(f);
+  }
+  return { ok, bad };
+}
+
+function showErr(text) { $("err").textContent = text; $("err").hidden = !text; }
+
+function pick(files) {
+  if (S.waiting) return;
+  const { ok, bad } = checkFiles(files, S.picked.length);
+  S.picked.push(...ok);
+  showErr(bad.join("\n"));
+  drawPicked();
+}
+
+function drawPicked() {
+  $("picked").replaceChildren(...S.picked.map(f => el("div", { className: "picked-row" },
+    el("span", { className: "f-name", title: f.name }, f.name),
+    el("span", { className: "f-size" }, sizeText(f.size)),
+    el("button", {
+      type: "button", className: "btn-subtle", ariaLabel: `${f.name} 빼기`, disabled: Boolean(S.waiting),
+      onclick: () => { S.picked = S.picked.filter(x => x !== f); drawPicked(); },
+    }, "빼기"))));
+}
+
+// 하나씩 올린다. 일부가 실패해도 나머지는 올리고, 실패한 이유를 모아 돌려준다.
+async function sendFiles(no, files) {
+  const failed = [];
+  for (const f of files) {
+    try { put(await req("POST", `/api/reports/${no}/files`, f)); }
+    catch (e) { failed.push(`${f.name}: ${e.message}`); }
+  }
+  return failed;
+}
+
+async function addFiles(r, files) {
+  if (S.sending) return showErr("앞의 파일을 올리는 중입니다. 끝난 뒤 다시 첨부하세요.");
+  const { ok, bad } = checkFiles(files, r.files.length);
+  showErr("");
+  S.sending = r.no; drawMain();
+  bad.push(...await sendFiles(r.no, ok));
+  S.sending = 0; showErr(bad.join("\n")); draw();
+}
+
+// 파일 선택 창은 하나를 같이 쓴다
+let onPick = pick;
+function openPicker(fn) { onPick = fn; $("fileInput").value = ""; $("fileInput").click(); }
+$("fileInput").onchange = () => onPick([...$("fileInput").files]);
+
+function dropZone(box, fn) {
+  box.ondragover = e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); box.classList.add("drop-on"); } };
+  box.ondragleave = e => { if (!box.contains(e.relatedTarget)) box.classList.remove("drop-on"); };
+  box.ondrop = e => { box.classList.remove("drop-on"); if (e.dataTransfer.files.length) { e.preventDefault(); fn([...e.dataTransfer.files]); } };
+  return box;
+}
+
+function filesSection(r) {
+  const cards = r.files.map(f => {
+    const src = `/api/files/${f.id}`;
+    const media = f.mime.startsWith("image/")
+      ? el("a", { href: src, target: "_blank", rel: "noopener", title: "새 탭에서 크게 보기" }, el("img", { src, alt: f.name, loading: "lazy" }))
+      : el("video", { src, controls: true, preload: "metadata" });
+    return el("div", { className: "file-card" }, media,
+      el("div", { className: "file-foot" },
+        el("span", { className: "f-name", title: f.name }, f.name),
+        el("span", { className: "f-size" }, sizeText(f.size)),
+        el("button", {
+          type: "button", className: "btn-subtle", ariaLabel: `${f.name} 삭제`,
+          onclick: async () => {
+            if (!confirm(`${f.name} 파일을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+            try { put(await req("DELETE", src)); showErr(""); draw(); } catch (e) { showErr(e.message); }
+          },
+        }, "삭제")));
+  });
+  const busy = S.sending === r.no;
+  return dropZone(el("section", { className: "sec-block" },
+    el("h2", { className: "sec-title" }, "첨부",
+      el("span", { className: "sec-count" }, String(r.files.length)),
+      el("button", {
+        type: "button", className: "btn", disabled: busy || r.files.length >= MAX_FILES,
+        onclick: () => openPicker(files => addFiles(r, files)),
+      }, busy ? "올리는 중..." : "파일 추가")),
+    cards.length ? el("div", { className: "file-grid" }, ...cards)
+      : el("p", { className: "file-empty" }, "스크린샷이나 동영상을 여기에 끌어다 놓을 수 있습니다.")),
+    files => addFiles(r, files));
 }
 
 function githubSection(r) {
@@ -1036,7 +1170,7 @@ function githubSection(r) {
     if (!S.repo) {
       foot.append(el("span", { className: "gh-hint" }, "환경 변수 GITHUB_REPO를 설정하면 GitHub Issues에 등록할 수 있습니다."));
     } else {
-      foot.append(el("span", { className: "gh-hint" }, "제보 원문도 함께 등록됩니다."));
+      foot.append(el("span", { className: "gh-hint" }, r.files.length ? "제보 원문도 함께 등록됩니다. 첨부 파일은 올리지 않고 개수만 적습니다." : "제보 원문도 함께 등록됩니다."));
       const err = el("p", { className: "err", hidden: true, style: "width:100%" });
       const btn = el("button", { type: "button", className: "btn btn-primary" }, r.registered.length ? "이어서 등록" : "GitHub에 등록");
       btn.onclick = async () => {
@@ -1119,6 +1253,7 @@ function drawMain() {
     el("h1", { className: "issue-h1" }, summaryTitle),
     handoffMsg,
     descBlock,
+    filesSection(r),
     childrenSec,
     githubSection(r));
 
@@ -1145,7 +1280,8 @@ function drawMain() {
     onclick: async () => {
       const kept = r.registered.length
         ? `\nGitHub 이슈 ${r.registered.map(d => "#" + d.number).join(", ")}은 지워지지 않고, 여기의 연결 기록만 사라집니다.` : "";
-      if (!confirm(`ASH-${r.no}을(를) 삭제할까요? 되돌릴 수 없습니다.${kept}`)) return;
+      const files = r.files.length ? `\n첨부 파일 ${r.files.length}개도 함께 지워집니다.` : "";
+      if (!confirm(`ASH-${r.no}을(를) 삭제할까요? 되돌릴 수 없습니다.${files}${kept}`)) return;
       try {
         await req("DELETE", `/api/reports/${r.no}`);
         S.reports = S.reports.filter(x => x.no !== r.no);
@@ -1184,7 +1320,10 @@ function put(r) { S.reports = S.reports.filter(x => x.no !== r.no).concat(r).sor
 
 async function req(method, url, data) {
   const init = { method, headers: { "x-app": "bug-intake" } };
-  if (data !== undefined) {
+  if (data instanceof File) {
+    init.headers["x-name"] = encodeURIComponent(data.name);
+    init.body = data;
+  } else if (data !== undefined) {
     init.headers["content-type"] = "application/json";
     init.body = JSON.stringify(data);
   }
@@ -1201,16 +1340,29 @@ $("form").onsubmit = async ev => {
   ev.preventDefault();
   const text = $("text").value.trim();
   if (!text || S.waiting) return;
-  S.waiting = text; $("go").disabled = true; $("err").hidden = true; drawList();
+  S.waiting = text; $("go").disabled = $("pick").disabled = true; showErr(""); drawPicked(); drawList();
   try {
     const r = await post("/api/reports", { text, router: $("router").value });
     put(r); S.cur = r.no; $("text").value = "";
-    if (!filteredReports().includes(r)) S.filter = "all";  // 방금 접수한 제보가 목록에서 숨지 않게
+    const files = S.picked; S.picked = [];
+    const failed = await sendFiles(r.no, files);
+    if (failed.length) showErr(`제보는 접수했지만 올리지 못한 파일이 있습니다. 오른쪽 '첨부'에서 다시 올리세요.\n${failed.join("\n")}`);
+    if (!filteredReports().some(x => x.no === r.no)) S.filter = "all";  // 방금 접수한 제보가 목록에서 숨지 않게
   } catch (e) {
     $("err").textContent = e.message; $("err").hidden = false;
   }
-  S.waiting = ""; $("go").disabled = false; draw();
+  S.waiting = ""; $("go").disabled = $("pick").disabled = false; drawPicked(); draw();
 };
+
+$("pick").onclick = () => openPicker(pick);
+dropZone($("form"), pick);
+$("text").onpaste = e => {
+  const files = [...e.clipboardData.files];
+  if (files.length && !e.clipboardData.types.includes("text/plain")) { e.preventDefault(); pick(files); }
+};
+// 빈 곳에 떨어뜨려도 브라우저가 파일을 열며 화면을 떠나지 않게 한다
+window.addEventListener("dragover", e => e.preventDefault());
+window.addEventListener("drop", e => e.preventDefault());
 
 $("text").onkeydown = e => { if (e.ctrlKey && e.key === "Enter") $("form").requestSubmit(); };
 
