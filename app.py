@@ -4,6 +4,7 @@ import os
 import sqlite3
 import subprocess
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
 from urllib.parse import unquote
@@ -16,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 
-from agent import HERE, LABELS, ROUTERS, THRESHOLDS, build
+from agent import HERE, LABELS, ROUTERS, ROUTES, THRESHOLDS, build, handle, handoff
 from register import RegisterError, drafts, finished, register
 from uploads import EXT, HEAD, MAX_FILES, UploadError, check_size, clean_name, kind_of
 
@@ -63,6 +64,14 @@ def init_db() -> None:
                 size INTEGER NOT NULL
             )
         """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_no INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                at TEXT NOT NULL
+            )
+        """)
 
 
 def _row_to_record(row: sqlite3.Row) -> dict:
@@ -72,26 +81,34 @@ def _row_to_record(row: sqlite3.Row) -> dict:
         "out": json.loads(row["out_json"]),
         "done": json.loads(row["done_json"]),
         "files": [],
+        "comments": [],
     }
 
 
 FILES_SQL = "SELECT id, report_no, name, mime, size FROM files WHERE report_no {} ORDER BY rowid"
+COMMENTS_SQL = "SELECT id, report_no, text, at FROM comments {} ORDER BY id"
 
 
 def _load_one(no: int) -> dict | None:
     with db_lock, _conn() as con:
         row = con.execute("SELECT no, router, out_json, done_json FROM reports WHERE no = ?", (no,)).fetchone()
         files = con.execute(FILES_SQL.format("= ?"), (no,)).fetchall()
-    return {**_row_to_record(row), "files": [dict(f) for f in files]} if row else None
+        comments = con.execute(COMMENTS_SQL.format("WHERE report_no = ?"), (no,)).fetchall()
+    if row is None:
+        return None
+    return {**_row_to_record(row), "files": [dict(f) for f in files], "comments": [dict(c) for c in comments]}
 
 
 def _load_all() -> list[dict]:
     with db_lock, _conn() as con:
         rows = con.execute("SELECT no, router, out_json, done_json FROM reports ORDER BY no ASC").fetchall()
         files = con.execute(FILES_SQL.format("IS NOT NULL")).fetchall()
+        comments = con.execute(COMMENTS_SQL.format("")).fetchall()
     found = {r["no"]: _row_to_record(r) for r in rows}
     for f in files:
         found[f["report_no"]]["files"].append(dict(f))
+    for c in comments:
+        found[c["report_no"]]["comments"].append(dict(c))
     return list(found.values())
 
 
@@ -102,7 +119,7 @@ def _insert(router: str, out: dict) -> dict:
             (router, json.dumps(out, ensure_ascii=False), "[]"),
         )
         no = int(cur.lastrowid)
-    return {"no": no, "router": router, "out": out, "done": [], "files": []}
+    return {"no": no, "router": router, "out": out, "done": [], "files": [], "comments": []}
 
 
 def _save_done(no: int, done: list[dict]) -> None:
@@ -110,11 +127,17 @@ def _save_done(no: int, done: list[dict]) -> None:
         con.execute("UPDATE reports SET done_json = ? WHERE no = ?", (json.dumps(done, ensure_ascii=False), no))
 
 
+def _save_out(no: int, out: dict) -> None:
+    with db_lock, _conn() as con:
+        con.execute("UPDATE reports SET out_json = ? WHERE no = ?", (json.dumps(out, ensure_ascii=False), no))
+
+
 def _delete(no: int) -> bool:
     with db_lock, _conn() as con:
         cur = con.execute("DELETE FROM reports WHERE no = ?", (no,))
         deleted = cur.rowcount > 0
         con.execute("UPDATE files SET report_no = NULL WHERE report_no = ?", (no,))
+        con.execute("DELETE FROM comments WHERE report_no = ?", (no,))
     locks.pop(no, None)
     _sweep()
     return deleted
@@ -174,16 +197,29 @@ class NewReport(BaseModel):
     router: str = "llm"
 
 
+class NewComment(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class NewRoute(BaseModel):
+    routes: list[str] = Field(min_length=1, max_length=2)
+
+
+def labels_of(out: dict) -> dict:
+    return {"route": LABELS[out["route"]], "sub": LABELS.get(out.get("sub", ""), ""), "alt": LABELS.get(out.get("alt", ""), ""),
+            "confidence": out["confidence"], "reason": out["reason"]}
+
+
 def view(r: dict) -> dict:
     out = r["out"]
     return {
         "no": r["no"], "text": out["text"], "router": r["router"], "threshold": THRESHOLDS[r["router"]],
-        "route": LABELS[out["route"]], "sub": LABELS.get(out.get("sub", ""), ""), "alt": LABELS.get(out.get("alt", ""), ""),
-        "confidence": out["confidence"], "reason": out["reason"],
+        **labels_of(out), "original": labels_of(out["original"]) if "original" in out else None,  # QA가 고쳤으면 처음 분류
         "handoff": out["handoff_reason"] if out["action"] == "HANDOFF" else "",
         "issues": [{**i, "route": LABELS[i["route"]]} for i in out["issues"]],
         "drafts": [{"title": d["title"], "labels": d["labels"]} for d in drafts(out)],
         "files": [{k: f[k] for k in ("id", "name", "mime", "size")} for f in r["files"]],
+        "comments": [{k: c[k] for k in ("id", "text", "at")} for c in r["comments"]],
         "registered": r["done"], "finished": finished(out, r["done"]),
     }
 
@@ -220,7 +256,7 @@ def send(no: int):
             raise HTTPException(404, "없는 접수 번호입니다")
         try:
             # 이슈를 하나 만들 때마다 저장해, 도중에 서버가 꺼져도 중복 등록하지 않는다
-            register({**r["out"], "files": r["files"]}, REPO, r["done"], save=lambda: _save_done(no, r["done"]))
+            register({**r["out"], "files": r["files"], "comments": r["comments"]}, REPO, r["done"], save=lambda: _save_done(no, r["done"]))
         except (RegisterError, OSError, subprocess.TimeoutExpired, sqlite3.Error) as e:
             raise HTTPException(502, f"등록하지 못했습니다: {e}") from e
     return view(r)
@@ -232,6 +268,76 @@ def remove(no: int):
         if not _delete(no):
             raise HTTPException(404, "없는 접수 번호입니다")
     return {"deleted": no}
+
+
+def reclassify(out: dict, routes: list[str]) -> dict:
+    """QA가 고른 범주로 이슈를 다시 만든다. 범주마다 가이드와 형식이 달라 이름만 바꿀 수는 없다."""
+    first = out.get("original", out)
+    route, sub = (sorted(routes, key=ROUTES.index) + [""])[:2]
+    same = {"route": route, "sub": sub, "action": "HANDOFF" if route == "OTHER" else "HANDLE"}
+    if all(first.get(k, "") == v for k, v in same.items()) and not first.get("alt"):
+        return first  # 처음 분류로 돌아가면 처음 만든 이슈를 그대로 쓴다
+    new = {"text": first["text"], "route": route, "sub": sub, "alt": "", "undecided": False,
+           "confidence": first["confidence"], "reason": "QA가 분류를 고침", "original": first,
+           "action": same["action"], "handoff_reason": "QA가 버그가 아니라고 판단함" if route == "OTHER" else ""}
+    new.update(handoff(new) if route == "OTHER" else handle(new))
+    if new["action"] != same["action"]:
+        raise RuntimeError(new["handoff_reason"])
+    return new
+
+
+def _editable(no: int) -> dict:
+    r = _load_one(no)
+    if r is None:
+        raise HTTPException(404, "없는 접수 번호입니다")
+    if r["done"]:
+        raise HTTPException(409, "GitHub에 등록한 제보는 분류를 고칠 수 없습니다. GitHub 이슈에서 고치세요")
+    return r
+
+
+@app.post("/api/reports/{no}/route")
+def fix_route(no: int, new: NewRoute):
+    if not set(new.routes) <= set(ROUTES) or len(set(new.routes)) != len(new.routes) or ("OTHER" in new.routes and len(new.routes) > 1):
+        raise HTTPException(422, "범주는 두 개까지 고를 수 있고, '버그 아님'은 혼자만 고를 수 있습니다")
+    with _lock_for(no):  # 다시 만드는 동안 예전 이슈가 등록되지 않게 한다
+        r = _editable(no)
+        try:
+            out = reclassify(r["out"], new.routes)
+        except Exception as e:
+            raise HTTPException(502, f"이슈를 다시 만들지 못해 분류를 그대로 두었습니다 ({type(e).__name__})") from e
+        _save_out(no, out)
+        return view(_load_one(no))
+
+
+@app.delete("/api/reports/{no}/route")
+def undo_route(no: int):
+    with _lock_for(no):
+        r = _editable(no)
+        _save_out(no, r["out"].get("original", r["out"]))
+        return view(_load_one(no))
+
+
+@app.post("/api/reports/{no}/comments")
+def add_comment(no: int, new: NewComment):
+    text = new.text.strip()
+    if not text:
+        raise HTTPException(422, "코멘트를 입력하세요")
+    with _lock_for(no):  # 제보를 지우는 동안 주인 없는 코멘트가 남지 않게 한다
+        if _load_one(no) is None:
+            raise HTTPException(404, "없는 접수 번호입니다")
+        with db_lock, _conn() as con:
+            con.execute("INSERT INTO comments (report_no, text, at) VALUES (?, ?, ?)",
+                        (no, text, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+        return view(_load_one(no))
+
+
+@app.delete("/api/reports/{no}/comments/{cid}")
+def remove_comment(no: int, cid: int):
+    with _lock_for(no):
+        with db_lock, _conn() as con:
+            if not con.execute("DELETE FROM comments WHERE id = ? AND report_no = ?", (cid, no)).rowcount:
+                raise HTTPException(404, "없는 코멘트입니다")
+        return view(_load_one(no))
 
 
 @app.post("/api/reports/{no}/files")

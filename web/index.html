@@ -517,6 +517,38 @@ main {
 .file-empty { margin: 0; font-size: 13px; color: var(--ds-text-subtlest); }
 .sec-title .btn { margin-left: auto; height: 28px; }
 
+/* ── 분류 고치기 ─────────────────────────── */
+.btn-link { border: 0; padding: 0 2px; background: none; color: var(--ds-blue); font-size: 12.5px; cursor: pointer; }
+.btn-link:hover:not(:disabled) { text-decoration: underline; }
+.btn-link:disabled { color: var(--ds-text-subtlest); cursor: not-allowed; }
+.fix-box { padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: 3px; background: var(--ds-surface-sunken); font-size: 13px; }
+.fix-box label { display: flex; align-items: center; gap: 8px; padding: 3px 0; cursor: pointer; }
+.fix-box p { margin: 6px 0 8px; font-size: 12px; color: var(--ds-text-subtlest); }
+.fix-foot { display: flex; gap: 8px; }
+.fix-foot .btn { height: 28px; }
+.first-box { padding-top: 12px; border-top: 1px solid var(--ds-border); display: flex; flex-direction: column; gap: 12px; }
+
+/* ── QA 코멘트 ─────────────────────────── */
+.note { padding: 10px 0; border-bottom: 1px solid var(--ds-border); }
+.note:first-of-type { padding-top: 0; }
+.note-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ds-text-subtlest); }
+.note-head strong { color: var(--ds-text); }
+.note-head .btn-subtle { margin-left: auto; }
+.note-text { margin-top: 2px; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+.note-form { margin-top: 10px; }
+.note-form textarea {
+  display: block;
+  width: 100%;
+  height: 68px;
+  padding: 8px 10px;
+  border: 1px solid var(--ds-border-input);
+  border-radius: 3px;
+  background: var(--ds-surface);
+  font-size: 13.5px;
+  resize: vertical;
+}
+.note-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+
 /* Warning Section Message */
 .sec-msg {
   display: flex;
@@ -871,7 +903,7 @@ const ROUTE_META = {
 };
 
 const $ = id => document.getElementById(id);
-const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all", picked: [], sending: 0 };
+const S = { repo: "", reports: [], cur: 0, waiting: "", filter: "all", picked: [], sending: 0, notes: {}, fix: null };  // fix: 고치는 중인 분류  // notes: 쓰다 만 코멘트
 const MB = 1024 * 1024, MAX_FILES = 5, MAX_SIZE = { image: 10 * MB, video: 200 * MB };  // uploads.py와 같은 값
 
 // 텍스트 노드로만 삽입해 제보 원문 내 HTML 실행을 차단한다.
@@ -1038,7 +1070,9 @@ function drawList() {
       el("div", { className: "li-foot" },
         typeIcon(r.route),
         el("span", { className: "issue-key" }, `ASH-${r.no}`),
+        r.original ? el("span", { className: "f-size" }, "QA 수정") : null,
         r.files.length ? el("span", { className: "f-size" }, `첨부 ${r.files.length}`) : null,
+        r.comments.length ? el("span", { className: "f-size" }, `코멘트 ${r.comments.length}`) : null,
         el("span", { className: `lozenge ${st.cls}` }, st.text))));
   }
 
@@ -1145,6 +1179,77 @@ function filesSection(r) {
     files => addFiles(r, files));
 }
 
+const CHOICES = [["CRASH", "크래시"], ["GAMEPLAY", "게임플레이"], ["PERFORMANCE", "성능"], ["PRESENTATION", "표현"], ["OTHER", "버그 아님"]];
+
+function fixBox(r) {
+  const f = S.fix;
+  const toggle = id => {
+    if (f.picks.has(id)) f.picks.delete(id);
+    else {
+      if (id === "OTHER") f.picks.clear(); else f.picks.delete("OTHER");
+      f.picks.add(id);
+    }
+    drawMain();
+  };
+  const names = CHOICES.filter(([id]) => f.picks.has(id)).map(([, name]) => name === "버그 아님" ? "그 밖" : name).sort().join();
+  const now = r.alt ? "" : [r.route, r.sub].filter(Boolean).sort().join();
+  const full = f.picks.size >= 2;
+  return el("div", { className: "fix-box" },
+    ...CHOICES.map(([id, name]) => el("label", {},
+      el("input", { type: "checkbox", checked: f.picks.has(id), disabled: f.busy || (full && !f.picks.has(id) && id !== "OTHER"), onchange: () => toggle(id) }), name)),
+    el("p", {}, "두 개까지 고를 수 있습니다. 고른 범주에 맞춰 AI가 이슈를 다시 씁니다."),
+    el("div", { className: "fix-foot" },
+      el("button", {
+        type: "button", className: "btn btn-primary", disabled: f.busy || !names || (names === now && !(r.handoff && names !== "그 밖")),
+        onclick: () => sendFix(r, "POST", { routes: [...f.picks] }),
+      }, f.busy ? "다시 쓰는 중..." : "이대로 고치기"),
+      el("button", { type: "button", className: "btn", disabled: f.busy, onclick: () => { S.fix = null; drawMain(); } }, "취소")));
+}
+
+async function sendFix(r, method, data) {
+  S.fix = { no: r.no, picks: S.fix?.picks || new Set(), busy: true };
+  showErr(""); drawMain();
+  try { put(await req(method, `/api/reports/${r.no}/route`, data)); S.fix = null; }
+  catch (e) { S.fix = method === "POST" ? { ...S.fix, busy: false } : null; showErr(e.message); }
+  draw();
+}
+
+function commentsSection(r) {
+  const rows = r.comments.map(c => el("div", { className: "note" },
+    el("div", { className: "note-head" },
+      el("strong", {}, "QA"),
+      el("span", {}, new Date(c.at).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })),
+      el("button", {
+        type: "button", className: "btn-subtle", ariaLabel: "코멘트 삭제",
+        onclick: async () => {
+          if (!confirm("이 코멘트를 삭제할까요? 되돌릴 수 없습니다.")) return;
+          try { put(await req("DELETE", `/api/reports/${r.no}/comments/${c.id}`)); showErr(""); draw(); }
+          catch (e) { showErr(e.message); }
+        },
+      }, "삭제")),
+    el("div", { className: "note-text" }, c.text)));
+
+  // 화면을 다시 그려도 쓰던 글이 사라지지 않게 제보마다 따로 기억한다
+  const box = el("textarea", { maxLength: 2000, ariaLabel: "QA 코멘트", placeholder: "재현 결과나 확인할 점을 적으세요", value: S.notes[r.no] || "" });
+  const btn = el("button", { className: "btn", disabled: !box.value.trim() }, "코멘트 남기기");
+  const err = el("p", { className: "err", hidden: true });
+  box.oninput = () => { S.notes[r.no] = box.value; btn.disabled = !box.value.trim(); };
+  const form = el("form", { className: "note-form" }, box,
+    el("div", { className: "note-foot" },
+      el("span", { className: "gh-hint" }, r.finished ? "이미 등록한 제보라 코멘트는 여기에만 저장됩니다." : "GitHub에 등록할 때 이슈 본문에 함께 들어갑니다."),
+      btn), err);
+  box.onkeydown = e => { if (e.ctrlKey && e.key === "Enter" && !btn.disabled) form.requestSubmit(); };
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    btn.disabled = box.disabled = true;
+    try { put(await post(`/api/reports/${r.no}/comments`, { text: box.value })); delete S.notes[r.no]; draw(); }
+    catch (e) { err.textContent = e.message; err.hidden = false; btn.disabled = box.disabled = false; }
+  };
+  return el("section", { className: "sec-block" },
+    el("h2", { className: "sec-title" }, "QA 코멘트", el("span", { className: "sec-count" }, String(r.comments.length))),
+    ...rows, form);
+}
+
 function githubSection(r) {
   const panel = el("div", { className: "gh-panel" });
 
@@ -1170,9 +1275,9 @@ function githubSection(r) {
     if (!S.repo) {
       foot.append(el("span", { className: "gh-hint" }, "환경 변수 GITHUB_REPO를 설정하면 GitHub Issues에 등록할 수 있습니다."));
     } else {
-      foot.append(el("span", { className: "gh-hint" }, r.files.length ? "제보 원문도 함께 등록됩니다. 첨부 파일은 올리지 않고 개수만 적습니다." : "제보 원문도 함께 등록됩니다."));
+      foot.append(el("span", { className: "gh-hint" }, `제보 원문${r.comments.length ? `과 QA 코멘트 ${r.comments.length}개` : ""}도 함께 등록됩니다.${r.files.length ? " 첨부 파일은 올리지 않고 개수만 적습니다." : ""}`));
       const err = el("p", { className: "err", hidden: true, style: "width:100%" });
-      const btn = el("button", { type: "button", className: "btn btn-primary" }, r.registered.length ? "이어서 등록" : "GitHub에 등록");
+      const btn = el("button", { type: "button", className: "btn btn-primary", disabled: Boolean(S.fix?.busy && S.fix.no === r.no) }, r.registered.length ? "이어서 등록" : "GitHub에 등록");
       btn.onclick = async () => {
         btn.disabled = true; btn.textContent = "등록 중..."; err.hidden = true; err.textContent = "";
         try { put(await post(`/api/reports/${r.no}/register`)); draw(); }
@@ -1255,23 +1360,27 @@ function drawMain() {
     descBlock,
     filesSection(r),
     childrenSec,
+    commentsSection(r),
     githubSection(r));
 
   // Right Details Sidebar
   const stCls = r.finished ? "st-done" : r.handoff ? "st-handoff" : "st-handle";
   const stTxt = r.finished ? "GitHub 등록됨" : r.handoff ? "담당자 확인" : "이슈 생성됨";
 
-  const routeField = r.alt
-    ? [routeLozenge(r.route), el("span", { style: "color:var(--ds-text-subtlest);font-size:12px" }, "또는"), routeLozenge(r.alt)]
-    : r.sub
-    ? [routeLozenge(r.route), routeLozenge(r.sub)]
-    : [routeLozenge(r.route)];
+  const routeField = o => o.alt
+    ? [routeLozenge(o.route), el("span", { style: "color:var(--ds-text-subtlest);font-size:12px" }, "또는"), routeLozenge(o.alt)]
+    : o.sub
+    ? [routeLozenge(o.route), routeLozenge(o.sub)]
+    : [routeLozenge(o.route)];
 
-  const lowConf = r.confidence < r.threshold;
+  const first = r.original || r;  // AI가 처음 한 분류
+  const lowConf = first.confidence < r.threshold;
+  const fixing = S.fix?.no === r.no;
+  const busy = Boolean(S.fix?.busy);  // 한 번에 한 제보만 고친다
 
   const field = (k, ...v) => el("div", { className: "field" },
     el("div", { className: "field-k" }, k),
-    el("div", { className: "field-v" }, ...v));
+    el("div", { className: "field-v" }, ...v.filter(x => x !== null)));
 
   const delBtn = el("button", {
     type: "button",
@@ -1281,7 +1390,8 @@ function drawMain() {
       const kept = r.registered.length
         ? `\nGitHub 이슈 ${r.registered.map(d => "#" + d.number).join(", ")}은 지워지지 않고, 여기의 연결 기록만 사라집니다.` : "";
       const files = r.files.length ? `\n첨부 파일 ${r.files.length}개도 함께 지워집니다.` : "";
-      if (!confirm(`ASH-${r.no}을(를) 삭제할까요? 되돌릴 수 없습니다.${files}${kept}`)) return;
+      const notes = r.comments.length ? `\nQA 코멘트 ${r.comments.length}개도 함께 지워집니다.` : "";
+      if (!confirm(`ASH-${r.no}을(를) 삭제할까요? 되돌릴 수 없습니다.${files}${notes}${kept}`)) return;
       try {
         await req("DELETE", `/api/reports/${r.no}`);
         S.reports = S.reports.filter(x => x.no !== r.no);
@@ -1301,16 +1411,25 @@ function drawMain() {
     el("div", { className: "details-box" },
       el("div", { className: "details-head" }, "세부 정보"),
       el("div", { className: "details-body" },
-        field("분류 범주", ...routeField),
+        field("분류 범주", ...routeField(r),
+          r.original ? el("span", { className: "lozenge" }, "QA가 고침") : null,
+          !r.registered.length && !fixing ? el("button", {
+            type: "button", className: "btn-link", disabled: busy,
+            onclick: () => { S.fix = { no: r.no, picks: new Set(r.alt ? [] : CHOICES.filter(([, n]) => [r.route, r.sub].includes(n)).map(([id]) => id)) }; drawMain(); },
+          }, "고치기") : null),
+        fixing ? fixBox(r) : null,
         field("넘기기", r.handoff
           ? el("span", { className: "lozenge loz-yellow" }, "담당자 넘김")
           : el("span", { className: "lozenge loz-green" }, "자동 처리")),
+        field("생성 이슈", `${r.issues.length}건`),
+        el("div", r.original ? { className: "first-box" } : { style: "display:contents" },
+        r.original ? field("처음 분류", ...routeField(first), !r.registered.length && !fixing
+          ? el("button", { type: "button", className: "btn-link", disabled: busy, onclick: () => sendFix(r, "DELETE") }, "되돌리기") : null) : null,
         field("확신도",
-          el("span", { className: "conf-num" + (lowConf ? " conf-low" : "") }, r.confidence.toFixed(2)),
+          el("span", { className: "conf-num" + (lowConf ? " conf-low" : "") }, first.confidence.toFixed(2)),
           el("span", { className: "conf-sub" }, `(기준 ${r.threshold.toFixed(2)})`)),
         field("분류 방식", el("span", { className: "lozenge" }, ROUTERS[r.router] || r.router)),
-        field("생성 이슈", `${r.issues.length}건`),
-        field("판단 근거", el("span", { className: "field-reason" }, r.reason || "-")))));
+        field("판단 근거", el("span", { className: "field-reason" }, first.reason || "-"))))));
 
   $("main").replaceChildren(el("div", { className: "issue-view" }, leftCol, aside));
 }

@@ -39,7 +39,8 @@ def _quote(text: str) -> str:
 
 def drafts(out: dict) -> list[dict]:
     """실행 결과를 등록할 이슈 목록으로 바꾼다. 넘긴 제보도 담당자가 볼 이슈 하나가 된다."""
-    origin = f"\n\n---\n**제보 원문**\n\n{_quote(out['text'])}"
+    notes = "\n\n".join(_quote(c["text"]) for c in out.get("comments", []))
+    origin = "\n\n---\n" + (f"**QA 코멘트**\n\n{notes}\n\n" if notes else "") + f"**제보 원문**\n\n{_quote(out['text'])}"
     # 화면에 개인정보가 찍혔을 수 있어 파일과 파일 이름은 올리지 않고 개수만 적는다
     kinds = [f["mime"].split("/")[0] for f in out.get("files", [])]
     counts = [f"{ko} {kinds.count(k)}개" for k, ko in (("image", "스크린샷"), ("video", "동영상")) if k in kinds]
